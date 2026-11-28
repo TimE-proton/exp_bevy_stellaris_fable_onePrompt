@@ -348,6 +348,7 @@ fn lead_community(
             }
         }
         embargo_policy(ground, ai, queue, me, other, &profile);
+        transit_policy(ground, ai, queue, me, other);
     }
 
     // Schutz suchen, einmal im Jahr.
@@ -607,6 +608,46 @@ fn embargo_policy(
             SimCommand::SetEmbargo {
                 target: other,
                 on: false,
+            },
+        );
+    }
+}
+
+/// Durchfahrt bei geschlossenen Grenzen: Die KI gewährt sie, wer mit ihr einen
+/// Nichtangriffsvertrag hält, solange sie gegen ihn nichts plant und kein Embargo gilt;
+/// sonst entzieht sie sie. Verbündete (Verteidigung, Union, derselbe Verbund) brauchen
+/// keine.
+fn transit_policy(
+    ground: &Ground,
+    ai: &AiState,
+    queue: &mut CommandQueue,
+    me: PolityId,
+    other: PolityId,
+) {
+    if !ground.data.diplomacy.levers.closed_borders {
+        return;
+    }
+    let granted = ground
+        .diplomacy
+        .relation(me, other)
+        .is_some_and(|relation| relation.transit[crate::diplomacy::relations::side(me, other)]);
+    let striking = ai
+        .minds
+        .plan(me, other)
+        .is_some_and(|plan| matches!(plan.kind, PlanKind::Strike(_)));
+    let friendly = ground
+        .diplomacy
+        .has_treaty(me, other, TreatyKind::NonAggression)
+        && !ground.diplomacy.embargoed(me, other)
+        && !ground.diplomacy.at_war(me, other)
+        && !striking;
+    if friendly != granted {
+        push(
+            queue,
+            me,
+            SimCommand::SetTransit {
+                target: other,
+                open: friendly,
             },
         );
     }

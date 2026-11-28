@@ -715,10 +715,13 @@ fn bases(sit: &Situation, id: PolityId) -> Vec<SystemId> {
 }
 
 /// Routenlänge von jedem System zum nächsten der genannten Häfen.
-fn way_to_bases(sit: &Situation, bases: &[SystemId]) -> Vec<f32> {
+fn way_to_bases(sit: &Situation, id: PolityId, bases: &[SystemId]) -> Vec<f32> {
+    let open = sit.diplomacy.access_map(sit.galaxy, sit.data, id);
     let mut nearest = vec![f32::INFINITY; sit.galaxy.systems.len()];
     for base in bases {
-        let (lengths, _) = sit.galaxy.distances_from(*base, |_| true);
+        let (lengths, _) = sit
+            .galaxy
+            .distances_from(*base, |system| open[system.index()]);
         for (slot, length) in nearest.iter_mut().zip(lengths) {
             *slot = slot.min(length);
         }
@@ -727,8 +730,16 @@ fn way_to_bases(sit: &Situation, bases: &[SystemId]) -> Vec<f32> {
 }
 
 /// Der eigene Hafen, der einem System auf dem Routennetz am nächsten liegt.
-fn last_port(sit: &Situation, bases: &[SystemId], system: SystemId) -> Option<SystemId> {
-    let (lengths, _) = sit.galaxy.distances_from(system, |_| true);
+fn last_port(
+    sit: &Situation,
+    id: PolityId,
+    bases: &[SystemId],
+    system: SystemId,
+) -> Option<SystemId> {
+    let open = sit.diplomacy.access_map(sit.galaxy, sit.data, id);
+    let (lengths, _) = sit
+        .galaxy
+        .distances_from(system, |system| open[system.index()]);
     bases
         .iter()
         .copied()
@@ -985,7 +996,7 @@ fn start_campaign(
         firepower: fleet_firepower(data, fleet),
     };
     let own = own_values(data, fleet);
-    let ways = way_to_bases(sit, &ports);
+    let ways = way_to_bases(sit, id, &ports);
     let wide = wide_search(data, plan.searching_since, sit.day);
     let candidates: Vec<TargetFacts> = sit
         .galaxy
@@ -1054,7 +1065,7 @@ fn still_worth(
 ) -> bool {
     let data = sit.data;
     let foes = foes_by_system(sit, id, enemies);
-    let ways = way_to_bases(sit, &bases(sit, id));
+    let ways = way_to_bases(sit, id, &bases(sit, id));
     let facts = target_facts(
         sit,
         id,
@@ -1077,7 +1088,7 @@ fn release(sit: &Situation, plan: &mut MilitaryPlan, hand: &mut Hand, id: Polity
     plan.campaign = None;
     plan.campaign_end = sit.day;
     hand.set_stance(fleet, Stance::Escort);
-    if let Some(port) = last_port(sit, &bases(sit, id), fleet.system) {
+    if let Some(port) = last_port(sit, id, &bases(sit, id), fleet.system) {
         hand.move_fleet(fleet, port);
     }
 }
@@ -1186,7 +1197,7 @@ fn run_campaign(
                 // Der Weg führt über den eigenen Hafen, der dem Ziel am nächsten liegt:
                 // Dort fasst die Flotte noch einmal Treibstoff, damit über dem Ziel
                 // bleibt, was die Zielwahl versprochen hat.
-                let gate = last_port(sit, &bases(sit, id), target.system);
+                let gate = last_port(sit, id, &bases(sit, id), target.system);
                 match gate {
                     Some(gate) if !docked_in(gate) => {
                         hand.move_fleet(fleet, gate);
@@ -1236,7 +1247,7 @@ fn run_campaign(
                 }
             } else if let Some(card) = siege_card(&refs(sit), target.id, sit.day) {
                 let ports = bases(sit, id);
-                let way = way_to_bases(sit, &ports)[target.system.index()] as f64;
+                let way = way_to_bases(sit, id, &ports)[target.system.index()] as f64;
                 let claim = to_credits(fleet_claim(
                     data,
                     sit.galaxy,
@@ -2432,7 +2443,7 @@ mod tests {
         assert_eq!(plan.campaign, None);
         assert_eq!(plan.campaign_end, 100);
         let fleet = sit.fleets.get(FleetId(0)).unwrap();
-        let port = last_port(&sit, &bases(&sit, ME), fleet.system).expect("ein Hafen");
+        let port = last_port(&sit, ME, &bases(&sit, ME), fleet.system).expect("ein Hafen");
         assert_ne!(port, fleet.system);
         assert!(queue.pending.iter().any(|queued| queued.polity == ME
             && queued.command
@@ -2457,7 +2468,7 @@ mod tests {
         scene.state.sieges.assign.clear();
         let gate = {
             let sit = situation(&scene);
-            last_port(&sit, &bases(&sit, ME), scene.system).expect("ein Hafen")
+            last_port(&sit, ME, &bases(&sit, ME), scene.system).expect("ein Hafen")
         };
         scene.place(0, gate);
         // Die Flotte des Gegners steht fern: Am Ziel ist die Flotte jedem gewachsen.

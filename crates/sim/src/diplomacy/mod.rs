@@ -390,6 +390,22 @@ impl Diplomacy {
         })
     }
 
+    /// Je System: Dürfen Flotten von `mover` es betreten ([`Diplomacy::may_enter`] nach dem
+    /// Besitzer des Systems)? Bei offenen Grenzen (`closed_borders` aus) überall.
+    pub fn access_map(
+        &self,
+        galaxy: &crate::galaxy::Galaxy,
+        data: &GameData,
+        mover: PolityId,
+    ) -> Vec<bool> {
+        let closed = data.diplomacy.levers.closed_borders;
+        galaxy
+            .systems
+            .iter()
+            .map(|system| !closed || self.may_enter(mover, galaxy.system_owner(system.id)))
+            .collect()
+    }
+
     /// Zahl der Verträge zwischen den Häuptern der beiden.
     pub fn rungs(&self, a: PolityId, b: PolityId) -> usize {
         let (a, b) = (self.head(a), self.head(b));

@@ -663,6 +663,55 @@ fn fleets_need_passage_through_foreign_space() {
     applied(&mut sim, a, SimCommand::DeclareWar { target: b });
     applied(&mut sim, a, SimCommand::MoveFleet { fleet, to: target });
     checked(&sim);
+
+    // Die Flotte steht im Sitz von B, als der Friede kommt: Sie verliert den Zugang, darf
+    // aber durch das Gebiet von B hinaus nach Hause.
+    {
+        let mut fleets = sim.world_mut().resource_mut::<Fleets>();
+        let found = fleets
+            .list
+            .iter_mut()
+            .find(|found| found.id == fleet)
+            .unwrap();
+        found.system = target;
+        found.route.clear();
+        found.progress = 0.0;
+    }
+    agree(&mut sim, b, a, Deal::Peace(PeaceTerms::white()));
+    let home = sim
+        .galaxy()
+        .planet(sim.polities().get(a).capital.unwrap())
+        .system;
+    applied(&mut sim, a, SimCommand::MoveFleet { fleet, to: home });
+    checked(&sim);
+}
+
+#[test]
+fn the_ai_grants_passage_under_non_aggression() {
+    let mut closed = data().clone();
+    closed.diplomacy.levers.closed_borders = true;
+    closed.diplomacy.levers.founding_years = 0;
+    let mut sim = Headless::new(
+        closed,
+        SimConfig {
+            seed: 5,
+            player: None,
+        },
+    );
+    sim.set_military_mode(None, MilitaryMode::Resting);
+    sim.run_days(30);
+    let (a, b) = neighbours(&sim);
+    mid_month(&mut sim);
+    agree(&mut sim, a, b, Deal::Treaty(TreatyKind::Trade));
+    agree(&mut sim, a, b, Deal::Treaty(TreatyKind::NonAggression));
+    sim.run_days(2 * DAYS_PER_MONTH);
+    let relation = diplomacy(&sim).relation(a, b).unwrap();
+    assert!(
+        relation.has(TreatyKind::NonAggression),
+        "der Vertrag gilt noch"
+    );
+    assert_eq!(relation.transit, [true, true], "beide gewähren Durchfahrt");
+    checked(&sim);
 }
 
 #[test]

@@ -482,10 +482,19 @@ fn execute(ctx: &mut CommandContext, polity: PolityId, command: &SimCommand) -> 
                 .collect();
             let diplomacy = &*ctx.diplomacy;
             let closed = ctx.data.diplomacy.levers.closed_borders;
-            let mover = ctx.fleets.get(*fleet).map_or(polity, |found| found.owner);
+            let (mover, here) = ctx
+                .fleets
+                .get(*fleet)
+                .map_or((polity, *to), |found| (found.owner, found.system));
+            let open = diplomacy.access_map(&ctx.galaxy, &ctx.data, mover);
+            // Wer in einem System steht, das ihm nicht mehr offensteht (ein Friede, ein
+            // entzogenes Recht), darf durch das Gebiet desselben Besitzers hinaus.
+            let leaving = !open.get(here.index()).copied().unwrap_or(true);
+            let here_owner = owners.get(here.index()).copied().flatten();
             if closed
                 && let Some(owner) = owners.get(to.index()).copied().flatten()
                 && !diplomacy.may_enter(mover, Some(owner))
+                && !(leaving && Some(owner) == here_owner && *to == here)
             {
                 return Err(format!(
                     "keine Durchfahrt: {} gewährt den Flotten von {} keinen Zugang",
@@ -499,7 +508,12 @@ fn execute(ctx: &mut CommandContext, polity: PolityId, command: &SimCommand) -> 
                 polity,
                 *fleet,
                 *to,
-                |system| !closed || diplomacy.may_enter(mover, owners[system.index()]),
+                |system| {
+                    open[system.index()]
+                        || (leaving
+                            && owners[system.index()].is_some()
+                            && owners[system.index()] == here_owner)
+                },
             )
         }
         SimCommand::SetStance { fleet, stance } => {

@@ -193,20 +193,29 @@ fn a_community_reduced_to_its_seat_ends_the_game_once_and_the_clock_stops() {
     assert_eq!(loaded.world().resource::<Endgame>().outcome, Some(outcome));
 }
 
-/// Lange Läufe ohne Drehbuch: Jede Partie endet genau einmal, innerhalb von 250 Jahren,
-/// und gleich gerechnet gleich. Dauert in der Prüfung ohne Optimierung lange.
+/// Lange Läufe (Prüfung 13 der Synthese): Jede Partie endet genau einmal, innerhalb von
+/// 250 Jahren, und gleich gerechnet gleich; ohne Drehbuch, mit einem Spieler nach
+/// Drehbuch, der nie verhandelt (Verweigerer), und mit einem, der die Vereinigung sucht.
+/// Dauert in der Prüfung ohne Optimierung lange.
 #[test]
 #[ignore]
 fn every_game_ends_once_within_250_years() {
+    use sim::harness::diplomat_player;
     let data = GameData::load_workspace().unwrap();
-    for seed in 0..4 {
-        let (sim, violation, _) =
-            run_tracked(&data, seed, 250 * DAYS_PER_YEAR, &WarScript::default());
-        assert_eq!(violation, None, "Seed {seed}");
-        assert!(sim.outcome().is_some(), "Seed {seed} endet nicht");
-        assert_eq!(end_entries(&sim), 1, "Seed {seed}");
-        let (again, _, _) = run_tracked(&data, seed, 250 * DAYS_PER_YEAR, &WarScript::default());
-        assert_eq!(again.hash(), sim.hash(), "Seed {seed}");
+    let scripts = [
+        ("ohne Drehbuch", WarScript::default()),
+        ("Verweigerer", WarScript::new(holdout_player())),
+        ("Diplomat", WarScript::new(diplomat_player())),
+    ];
+    for (name, script) in &scripts {
+        for seed in 0..4 {
+            let (sim, violation, _) = run_tracked(&data, seed, 250 * DAYS_PER_YEAR, script);
+            assert_eq!(violation, None, "{name}, Seed {seed}");
+            assert!(sim.outcome().is_some(), "{name}, Seed {seed} endet nicht");
+            assert_eq!(end_entries(&sim), 1, "{name}, Seed {seed}");
+            let (again, _, _) = run_tracked(&data, seed, 250 * DAYS_PER_YEAR, script);
+            assert_eq!(again.hash(), sim.hash(), "{name}, Seed {seed}");
+        }
     }
 }
 

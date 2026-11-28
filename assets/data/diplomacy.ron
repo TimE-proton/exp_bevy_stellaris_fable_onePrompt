@@ -91,9 +91,12 @@
         // Die KI bietet im Krieg selbst Frieden an oder fordert Bedingungen. Kriege, die
         // ein Drehbuch erklärt hat, beendet nur das Drehbuch, nicht das Diktat.
         ai_peace_offers: true,
-        // Geschlossene Grenzen: Flotten brauchen fremdes Gebiet Durchfahrt (eigener
-        // Verbund, Verbündete, Krieg oder gewährte Durchfahrt). Bleibt aus, bis die
-        // militärische Führung der KI ihre Wege danach plant.
+        // Geschlossene Grenzen: Flotten brauchen für fremdes Gebiet Durchfahrt (eigener
+        // Verbund, Verbündete, Krieg oder gewährte Durchfahrt). Die KI plant ihre Wege
+        // danach und gewährt Durchfahrt unter Nichtangriff; wer den Zugang verliert, darf
+        // hinaus. Bleibt aus, bis die Flottenführung der KI (Warteplatz, Belagerung) ohne
+        // abgelehnte Marschbefehle damit zurechtkommt: Eingeschaltet lehnte der Kern in
+        // den Prüfungen bis zur Hälfte ihrer Befehle ab.
         closed_borders: false,
         // Gründerzeit: In den ersten Jahrzehnten besiedeln die Gemeinschaften nur.
         founding_years: 40,

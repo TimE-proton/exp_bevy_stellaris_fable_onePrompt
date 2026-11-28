@@ -243,6 +243,35 @@ pub fn print(runs: &[RunSummary], years: u64) {
             );
         }
     }
+    // Prüfgrenzen: Die Einschätzungen sollen in der Mitte der Partie tragen, und kein
+    // Spieler nach Drehbuch soll fast immer überdauern (Gemeinschaft 0 führt in den
+    // Drehbüchern „diplomat“, „eroberer“ und „verweigerer“ der Spieler).
+    let (judged_60, hits_60) = pooled(runs, 60).judged();
+    if judged_60 >= 50 && (hits_60 as f64) < 0.40 * judged_60 as f64 {
+        println!(
+            "Warnung: Im Jahr 60 nennen nur {:.0} % der Einschätzungen die wahre Grundhaltung (Grenze 40 %).",
+            100.0 * hits_60 as f64 / judged_60 as f64
+        );
+    }
+    let first = ended
+        .iter()
+        .filter(|run| {
+            run.outcome
+                .and_then(|outcome| outcome.survivor)
+                .is_some_and(|survivor| survivor.index() == 0)
+        })
+        .count();
+    if !ended.is_empty() {
+        println!(
+            "Gemeinschaft 0 überdauert in {first} von {} beendeten Partien.",
+            ended.len()
+        );
+        if ended.len() >= 8 && first as f64 > 0.60 * ended.len() as f64 {
+            println!(
+                "Warnung: Gemeinschaft 0 überdauert in mehr als 60 % der Partien; führt sie ein Spieler nach Drehbuch, ist seine Strategie zu stark."
+            );
+        }
+    }
     let judged: u32 = runs.iter().map(|run| run.dossiers_judged).sum();
     let hits: f64 = runs
         .iter()
