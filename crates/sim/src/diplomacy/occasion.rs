@@ -117,6 +117,8 @@ pub enum Answering {
     Merge {
         i_lead: bool,
     },
+    /// Anteilstausch.
+    Swap,
 }
 
 /// Eine Gelegenheit zur Wahl.
@@ -128,6 +130,16 @@ pub enum Occasion {
     Answer(Answering, Picture),
     /// Kriegsziel bei der Erklärung: Unterwerfung, begrenzt.
     Aim(Picture),
+    /// Zurückhaltung: ein Jahr ohne Zuschlagen und ohne Annäherung. Gewählt wird wie bei
+    /// der Eröffnung, aber unter der Bedingung, dass nicht zugeschlagen wurde: Ein Plan
+    /// zum Zuschlagen wartet oft Jahre auf seine Gelegenheit (Vorbereitung, Siegaussicht,
+    /// nur ein Krieg zugleich), sein Ausbleiben verrät wenig. Binden fällt dem Abwarten
+    /// zu, wenn keine Stufe angetragen werden kann (`rung`) oder das Profil sie selbst
+    /// nicht annähme. Bewertet wird nur das Abwarten gegen das Binden.
+    Restraint {
+        picture: Picture,
+        rung: Option<TreatyKind>,
+    },
     /// Stetig: Anteil des Flottenunterhalts an den Einnahmen bei gegebener Bedrohung.
     /// `blur` weitet die Streuung, wenn der Beobachter wenig Einblick hat.
     Arming { threat: f32, blur: f32 },
@@ -148,7 +160,9 @@ impl Occasion {
     /// Bezeichnungen der Wahlen; leer für stetige Gelegenheiten.
     pub fn options(&self) -> &'static [&'static str] {
         match self {
-            Occasion::Opening(_) => &["Zuschlagen", "Binden", "Abwarten"],
+            Occasion::Opening(_) | Occasion::Restraint { .. } => {
+                &["Zuschlagen", "Binden", "Abwarten"]
+            }
             Occasion::Answer(..) => &["Annahme", "Ablehnung"],
             Occasion::Aim(_) => &["Unterwerfung", "begrenzt"],
             Occasion::Arming { .. } => &[],
@@ -183,13 +197,23 @@ pub fn win_chance(picture: &Picture, profile: &ArchetypeDef, levers: &DiplomacyL
     1.0 / (1.0 + ratio * ratio)
 }
 
+/// Reicht die Siegaussicht für eine Erklärung? Die Schwelle `strike_win` sinkt mit der
+/// Not bis um `want_boldness`.
+pub fn strike_ready(picture: &Picture, profile: &ArchetypeDef, levers: &DiplomacyLevers) -> bool {
+    let needed = levers.strike_win * (1.0 - levers.want_boldness * picture.want);
+    win_chance(picture, profile, levers) >= needed
+}
+
 /// Nutzen, zuzuschlagen.
 pub fn u_strike(picture: &Picture, profile: &ArchetypeDef, levers: &DiplomacyLevers) -> f32 {
     let lure = profile.grab * gain(picture) * (1.0 + picture.want)
         + profile.prevent * window(picture, profile);
     lure * win_chance(picture, profile, levers)
         - picture.dep
-        - profile.honor * (picture.rungs / 5.0 + if picture.truce { 1.0 } else { 0.0 })
+        // Not kennt kein Gebot: Wer nicht mehr wachsen kann, wiegt Verträge leichter.
+        - profile.honor
+            * (picture.rungs / 5.0 * (1.0 - 0.5 * picture.want)
+                + if picture.truce { 1.0 } else { 0.0 })
         - picture.weariness / 100.0
 }
 
@@ -210,8 +234,21 @@ pub fn u_accept(
 ) -> f32 {
     match answering {
         Answering::Treaty(kind) => {
-            u_bind(picture, profile) + picture.trust
-                - levers.rung_cost[kind.index()] * (1.0 - profile.open)
+            let treaty = u_bind(picture, profile) + picture.trust
+                - levers.rung_cost[kind.index()] * (1.0 - profile.open);
+            if kind == TreatyKind::Union {
+                // Die Union führt in die Vereinigung: Sie schließt nur, wer diese auch
+                // annähme, als führende oder als geführte Seite. Führen will nur, wem die
+                // Vereinigung etwas gilt (`merge_lead_min`); wer das nicht will, muss bereit
+                // sein, zu folgen.
+                let i_lead = picture.share_me >= picture.share_other
+                    && profile.merge >= levers.merge_lead_min;
+                treaty.min(
+                    u_accept(Answering::Merge { i_lead }, picture, profile, levers) + picture.trust,
+                )
+            } else {
+                treaty
+            }
         }
         Answering::Peace { cost, gain } => {
             let weary = picture.weariness / levers.exhaustion.max(1.0) as f32;
@@ -225,11 +262,19 @@ pub fn u_accept(
         Answering::Protectorate { as_ward: false } => {
             profile.grab + profile.merge * picture.aff - 0.2
         }
+        Answering::Swap => u_bind(picture, profile) + profile.open - 0.5,
         Answering::Merge { i_lead } => {
             let follow = if i_lead { 0.0 } else { 1.0 };
             let weight = picture.share_me / (picture.share_me + picture.share_other).max(1e-6);
+            // Der Preis der Eigenständigkeit schwindet mit der Not, bis auf die Hälfte, aber
+            // nur für die, denen Verbindung etwas gilt: Wer wenig auf sie gibt, sucht in
+            // der Not eher Beute als einen Herrn.
             u_bind(picture, profile)
-                - levers.lead_cost * follow * weight * (1.0 - window(picture, profile).min(1.0))
+                - levers.lead_cost
+                    * follow
+                    * weight
+                    * (1.0 - window(picture, profile).min(1.0))
+                    * (1.0 - 0.5 * picture.want * profile.merge.clamp(0.0, 1.0))
         }
     }
 }
@@ -281,6 +326,15 @@ pub fn choice_probs(
             levers,
         ),
         Occasion::Aim(picture) => softmax(&[u_subjugate(picture, profile), 0.0], levers),
+        Occasion::Restraint { picture, rung } => {
+            let probs = choice_probs(profile, &Occasion::Opening(*picture), levers);
+            let binds = rung.is_some_and(|kind| {
+                u_accept(Answering::Treaty(kind), picture, profile, levers) >= 0.0
+            });
+            let bind = if binds { probs[BIND] } else { 0.0 };
+            let rest = (bind + probs[WAIT]).max(1e-9);
+            vec![0.0, bind / rest, probs[WAIT].max(0.0) / rest]
+        }
         Occasion::Arming { .. } => Vec::new(),
     }
 }
@@ -325,6 +379,10 @@ pub enum DeclineReason {
     Ahead,
     TermsTooHarsh,
     Sovereignty,
+    /// In der Gründerzeit geht niemand Bindungen ein.
+    Founding,
+    /// Im Endkampf endet ein Krieg nur mit einer Unterwerfung.
+    LastStand,
 }
 
 impl DeclineReason {
@@ -337,6 +395,8 @@ impl DeclineReason {
             DeclineReason::Ahead => "wir liegen vorn",
             DeclineReason::TermsTooHarsh => "Bedingungen zu hart",
             DeclineReason::Sovereignty => "Eigenständigkeit",
+            DeclineReason::Founding => "noch in der Gründerzeit",
+            DeclineReason::LastStand => "Endkampf",
         }
     }
 }
@@ -369,9 +429,21 @@ pub fn decline_reason(
                 -levers.rung_cost[kind.index()] * (1.0 - uniform.open),
             ),
         ],
-        Answering::Peace { cost, .. } => vec![
-            (DeclineReason::Ahead, -picture.lead / 50.0),
-            (DeclineReason::TermsTooHarsh, -cost),
+        Answering::Peace { cost, .. } => {
+            let mut terms = vec![(DeclineReason::Ahead, -picture.lead / 50.0)];
+            // Wer nichts gibt, nennt keine harten Bedingungen.
+            if cost > 0.0 {
+                terms.push((DeclineReason::TermsTooHarsh, -cost));
+            }
+            terms
+        }
+        Answering::Swap => vec![
+            (DeclineReason::Distrust, picture.trust - 0.7),
+            (
+                DeclineReason::TooLittleEntanglement,
+                uniform.merge * (window + picture.dep) * picture.trust + sovereignty,
+            ),
+            (DeclineReason::Sovereignty, uniform.open - 0.5),
         ],
         Answering::Protectorate { .. } | Answering::Merge { .. } => vec![
             (DeclineReason::Sovereignty, sovereignty),

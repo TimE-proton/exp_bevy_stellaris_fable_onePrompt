@@ -4,8 +4,10 @@
 // beginnt mit einer davon als Schwerpunkt (anchor_main, die übrigen je anchor_rest) und
 // treibt unter öffentlichem Druck (Verflechtung, Gelegenheit, Bedrohung, Knappheit) davon
 // weg (drift), zieht aber zu ihrem Anker zurück (anchor_weight). Beobachter kennen nur die
-// reinen Profile unten und messen jede öffentliche Tat daran: Ihre Einschätzung ist ein
-// Schluss aus Taten, nie ein Blick in die Führung.
+// Profile unten und die Regel der Anker: Sie messen jede öffentliche Tat an den vier
+// möglichen Anfangsmischungen (Schwerpunkt anchor_main, sonst anchor_rest), mit der
+// weicheren Wahl observer_temperature. Ihre Einschätzung ist ein Schluss aus Taten, nie
+// ein Blick in die Führung.
 //
 // Utilitäten (siehe crates/sim/src/diplomacy/occasion.rs):
 //   Zuschlagen = (grab·Beute·(1+Not) + prevent·Fenster)·Sieg − Abhängigkeit
@@ -17,13 +19,23 @@
 (
     levers: (
         act: 0.15,
-        temperature: 0.10,
+        temperature: 0.05,
         tremble: 0.002,
-        anchor_main: 0.55,
-        anchor_rest: 0.15,
-        anchor_weight: 1.0,
+        // Beobachter bewerten weicher, als gewählt wird: Sie sehen die Lage nur von außen.
+        observer_temperature: 0.20,
+        observer_tremble: 0.02,
+        // Gemessen (24 Partien, 100 Jahre): Mit 0,70/0,10 und anchor_weight 1 trieben die
+        // Haltungen unter Verflechtung so weit ins Kooperative, dass die Grundhaltungen
+        // kaum noch verschieden handelten und Beobachter sie nur zu 30 % erkannten; mit
+        // 0,85/0,05 und anchor_weight 2 zu 45 bis 54 %.
+        anchor_main: 0.85,
+        anchor_rest: 0.05,
+        // Jede Gemeinschaft zieht ihre Grundhaltung für sich: kooperativ, opportunistisch,
+        // misstrauisch, expansionistisch.
+        anchor_draw: (1.0, 1.0, 1.0, 1.0),
+        anchor_weight: 2.0,
         drift: 0.04,
-        def_adv: 1.2,
+        def_adv: 0.8,
         minor_share: 0.06,
         leader_share: 0.40,
         trend_months: 60.0,
@@ -35,26 +47,41 @@
         proposal_days: 60,
         refusal_block_days: 360,
         peace_block_days: 90,
+        // Eine abgelehnte Vereinigung wird erst nach Jahren wieder angetragen.
+        merge_block_days: 1800,
         answer_days: (3, 10),
         // Handel, Nichtangriff, Forschung, Investition, Verteidigung, Union
-        rung_cost: (0.2, 0.4, 0.5, 0.6, 0.9, 1.2),
-        merge_union_months: 24,
-        merge_tie: 0.15,
-        merge_affinity: 0.70,
+        rung_cost: (0.2, 0.4, 0.5, 0.6, 1.2, 1.8),
+        merge_union_months: 144,
+        // Gemessen: Die Verflechtung benachbarter Partner liegt nach Jahrzehnten unter
+        // Union und Anteilstausch bei 0,02 bis 0,07.
+        merge_tie: 0.04,
+        // Spannung und Druck auf die Haltung messen die Verflechtung bis zu diesem Wert.
+        tie_scale: 0.15,
+        merge_affinity: 0.82,
+        // Bei voller Not beider genügt weniger Nähe: Wo niemand mehr wachsen kann,
+        // rücken auch Fremde zusammen.
+        affinity_relief: 0.12,
         merge_hold_months: 12,
-        lead_cost: 0.6,
+        lead_cost: 3.0,
         vassal_tribute: 0.15,
         protectorate_tribute: 0.05,
         reparations: 0.10,
         terms_years: 10,
-        terms_tribute: 20.0,
-        terms_subjugate: 55.0,
+        // Gemessen (16 Partien, 250 Jahre): Bei 20 Punkten reichte der Vorsprung fast nie
+        // für Bedingungen, und 64 % der Kriege endeten ohne; bei 10 sind es 58 %, und
+        // Tribut mit Abtretung kommt doppelt so oft vor.
+        terms_tribute: 10.0,
+        terms_subjugate: 40.0,
+        // Was die Unterwerfung den Unterlegenen in der Abwägung kostet (Anteil seiner
+        // Bevölkerung): Wer weit zurückliegt und müde ist, fügt sich.
+        subjugation_cost: 1.5,
         max_cede: 3,
         // Frist eines Krieges: Danach diktiert der Vorsprung den Frieden (über 15 Jahre,
         // damit die Kriege des Drehbuchs „feldzug“ ihr Ende nach Plan erreichen).
         war_max_months: 192,
         exhaustion: 85.0,
-        score_weights: (50.0, 25.0, 10.0),
+        score_weights: (120.0, 35.0, 10.0),
         peace_min_months: 6,
         breach_shock: 0.9,
         research_bonus: 0.10,
@@ -62,16 +89,50 @@
         clues_kept: 16,
         acts_kept: 256,
         continuous_evidence: false,
-        // Die KI trägt selbst Bindungen an. Kommt mit der strategischen Führung; bis dahin
-        // beantwortet sie nur Vorschläge.
-        ai_openings: false,
-        // Die KI bietet im Krieg selbst Frieden an. Kommt mit der strategischen Führung;
-        // bis dahin enden ihre Kriege durch Drehbuch, Spieler oder das Diktat.
-        ai_peace_offers: false,
-        // Geschlossene Grenzen: Flotten brauchen fremdes Gebiet Durchfahrt (eigener
-        // Verbund, Verbündete, Krieg oder gewährte Durchfahrt). Wird eingeschaltet, sobald
-        // die militärische Führung der KI ihre Wege danach plant.
+        // Die KI trägt selbst Bindungen an und plant Kriege (nach der Gründerzeit).
+        ai_openings: true,
+        // Die KI bietet im Krieg selbst Frieden an oder fordert Bedingungen. Kriege, die
+        // ein Drehbuch erklärt hat, beendet nur das Drehbuch, nicht das Diktat.
+        ai_peace_offers: true,
+        // Geschlossene Grenzen: Flotten brauchen für fremdes Gebiet Durchfahrt (eigener
+        // Verbund, Verbündete, Krieg oder gewährte Durchfahrt). Die KI plant ihre Wege
+        // danach und gewährt Durchfahrt unter Nichtangriff; wer den Zugang verliert, darf
+        // hinaus. Bleibt aus, bis die Flottenführung der KI (Warteplatz, Belagerung) ohne
+        // abgelehnte Marschbefehle damit zurechtkommt: Eingeschaltet lehnte der Kern in
+        // den Prüfungen bis zur Hälfte ihrer Befehle ab.
         closed_borders: false,
+        // Gründerzeit: In den ersten Jahrzehnten besiedeln die Gemeinschaften nur.
+        founding_years: 40,
+        // Zuschlagen: Vorbereitung, Gültigkeit des Plans, geringste Siegaussicht.
+        prep_days: 180,
+        plan_years: 2,
+        strike_win: 0.30,
+        // In der Not wagt eine Gemeinschaft mehr: Die geringste Siegaussicht sinkt bis auf
+        // die Hälfte.
+        want_boldness: 0.5,
+        mobilize_factor: 1.5,
+        // Not aus Enge (Jahre ohne freie Welt) und aus Knappheit (erschöpfte Vorkommen).
+        crowding_years: 100.0,
+        crowding_weight: 1.0,
+        scarcity_weight: 1.0,
+        // Wer sich bindet, tauscht Anteile in Tranchen dieses Anteils am Marktwert der
+        // Betriebe der kleineren Seite.
+        swap_tranche: 0.02,
+        status_quo_months: 12,
+        shelter_act: 0.15,
+        // Ein Feldzug mit dem Ziel der Unterwerfung sucht die Hauptwelt des Gegners.
+        aim_capital_bonus: 3.0,
+        // Kulturen gleichen sich an, wo Handel und Union verbinden.
+        contact_rate: 0.02,
+        // Vertrauen wächst langsam: Jede Stufe muss Jahre halten, bevor die nächste folgt.
+        rung_hold_months: 48,
+        // Wer wenig auf Verbindung gibt, führt keine Vereinigung: Er wächst durch Krieg.
+        merge_lead_min: 0.40,
+        contact_trade: 0.2,
+        contact_union: 1.5,
+        // Endkampf: Nach so vielen Jahren ohne Änderung der Zahl der Souveräne entscheidet
+        // ein Krieg zwischen zweien über die Unterwerfung.
+        endgame_still_years: 30,
     ),
     archetypes: [
         (key: "kooperativ", label: "kooperativ",

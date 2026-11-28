@@ -86,9 +86,17 @@ pub struct DiplomacyLevers {
     pub temperature: f32,
     /// Restwahrscheinlichkeit jeder Wahl, wenn keine verlockt.
     pub tremble: f32,
+    /// Temperatur und Restwahrscheinlichkeit, mit denen Beobachter eine Tat bewerten.
+    /// Weicher als die der Wahl selbst: Sie kennen die Lage nur aus dem öffentlichen Bild,
+    /// nicht aus dem eigenen des Handelnden.
+    pub observer_temperature: f32,
+    pub observer_tremble: f32,
     /// Gewicht der Grundhaltung, mit der eine Gemeinschaft beginnt, und das der übrigen.
     pub anchor_main: f32,
     pub anchor_rest: f32,
+    /// Gewichte, mit denen jede Gemeinschaft ihre Grundhaltung zieht (kooperativ,
+    /// opportunistisch, misstrauisch, expansionistisch).
+    pub anchor_draw: [f32; 4],
     /// Zug der Grundhaltung gegen den öffentlichen Druck.
     pub anchor_weight: f32,
     /// Anteil, um den die Gewichte monatlich ihrem Ziel folgen.
@@ -117,6 +125,8 @@ pub struct DiplomacyLevers {
     pub refusal_block_days: u64,
     /// Nach einem abgelehnten Frieden ruht ein neuer Friedensvorschlag so lange.
     pub peace_block_days: u64,
+    /// Nach einer abgelehnten Vereinigung ruht derselbe Vorschlag so lange.
+    pub merge_block_days: u64,
     /// Eine KI antwortet frühestens und spätestens so viele Tage nach dem Vorschlag.
     pub answer_days: (u64, u64),
     /// Kosten einer Vertragsstufe in der Reihenfolge von `TreatyKind::ALL`.
@@ -125,7 +135,12 @@ pub struct DiplomacyLevers {
     /// lange alles gehalten haben muss.
     pub merge_union_months: u32,
     pub merge_tie: f32,
+    /// Maß der Verflechtung, an dem Spannung und Druck auf die Haltung sie messen (voll
+    /// ab diesem Wert).
+    pub tie_scale: f32,
     pub merge_affinity: f32,
+    /// So weit sinkt die verlangte kulturelle Nähe bei voller Not beider.
+    pub affinity_relief: f32,
     pub merge_hold_months: u32,
     /// Preis, sich einer anderen Führung anzuschließen.
     pub lead_cost: f32,
@@ -169,6 +184,68 @@ pub struct DiplomacyLevers {
     /// Verbündeten, im Krieg oder mit gewährter Durchfahrt. Falsch: Alle Grenzen stehen
     /// offen wie bisher, und gewährte Durchfahrt ändert nichts.
     pub closed_borders: bool,
+    /// Gründerzeit in Jahren: So lange besiedeln die Gemeinschaften nur. Die KI eröffnet
+    /// nichts, schlägt nichts vor und bietet keinen Frieden an; Vorschläge beantwortet
+    /// sie von Anfang an, Bindungen aber lehnt sie ab (`diplomacy::rules`).
+    pub founding_years: u64,
+    /// Zuschlagen: Tage der Vorbereitung bis zur Erklärung, Jahre, die ein Plan gilt, und
+    /// die geringste Aussicht auf den Sieg, mit der die KI noch erklärt.
+    pub prep_days: u64,
+    pub plan_years: u64,
+    pub strike_win: f32,
+    /// In der Not sinkt die geringste Siegaussicht bis auf (1 − `want_boldness`) ihres
+    /// Werts: Wer nicht mehr wachsen kann, wagt mehr.
+    pub want_boldness: f32,
+    /// Was die Unterwerfung dem Unterlegenen in der Abwägung eines Friedens kostet, in
+    /// Anteilen seiner Bevölkerung.
+    pub subjugation_cost: f32,
+    /// Rüstungsfaktor, solange ein Plan zum Zuschlagen besteht.
+    pub mobilize_factor: f64,
+    /// Enge: Nach so vielen Jahren ohne besiedelbare Welt ist die Not ganz da; ihr Gewicht
+    /// in der Not.
+    pub crowding_years: f32,
+    pub crowding_weight: f32,
+    /// Gewicht der Knappheit (Anteil erschöpfter Vorkommen) in der Not.
+    pub scarcity_weight: f32,
+    /// Anteilstausch: eine Tranche ist dieser Anteil am Marktwert der Betriebe der
+    /// kleineren Seite.
+    pub swap_tranche: f64,
+    /// Ein Frieden ohne Bedingungen, ohne dass jemand zurückliegt oder müde ist: erst nach
+    /// so vielen Monaten Krieg.
+    pub status_quo_months: u32,
+    /// Eine kleine Gemeinschaft sucht Schutz, sobald ihr Nutzen so hoch ist.
+    pub shelter_act: f32,
+    /// Faktor auf den Wert der gegnerischen Hauptwelt als Ziel eines Feldzugs, wenn der
+    /// Krieg ihrer Unterwerfung gilt.
+    pub aim_capital_bonus: f64,
+    /// Angleichung der Kultur je Monat: Rate je Abhängigkeit, und ihr Faktor unter
+    /// Handels- und unter Unionsvertrag (ohne beide gleicht sich nichts an).
+    pub contact_rate: f32,
+    /// Eine Vertragsstufe folgt erst, wenn ihre Voraussetzungen so viele Monate gehalten
+    /// haben (für die KI und ihre Antworten).
+    pub rung_hold_months: u32,
+    /// Eine KI schlägt eine Vereinigung unter eigener Führung nur vor, wenn ihr Gewicht der
+    /// Verbindung (`merge`) mindestens so hoch ist.
+    pub merge_lead_min: f32,
+    pub contact_trade: f32,
+    pub contact_union: f32,
+    /// Endkampf: Stehen mehrere souveräne Verbünde so viele Jahre unverändert
+    /// nebeneinander, schlägt der stärkste von der KI geführte gegen den schwächsten zu
+    /// (ohne auf seine Siegaussicht zu achten), und ein Krieg zwischen zwei Souveränen
+    /// endet nach `war_max_months` mit der Unterwerfung dessen, der zurückliegt.
+    pub endgame_still_years: u64,
+}
+
+impl DiplomacyLevers {
+    /// Die Hebel, mit denen Beobachter Taten bewerten: Temperatur und Zittern der Wahl
+    /// durch `observer_temperature` und `observer_tremble` ersetzt.
+    pub fn for_observers(&self) -> DiplomacyLevers {
+        DiplomacyLevers {
+            temperature: self.observer_temperature,
+            tremble: self.observer_tremble,
+            ..self.clone()
+        }
+    }
 }
 
 /// Inhalt von `diplomacy.ron`.
@@ -234,6 +311,7 @@ impl DiplomacyData {
             ("half_life_months", levers.half_life_months),
             ("def_adv", levers.def_adv),
             ("merge_tie", levers.merge_tie),
+            ("tie_scale", levers.tie_scale),
         ];
         for (name, value) in positive {
             if !value.is_finite() || value <= 0.0 {
@@ -255,6 +333,16 @@ impl DiplomacyData {
             if !(0.0..=1.0).contains(&value) {
                 return Err(invalid(format!("{name} muss zwischen 0 und 1 liegen")));
             }
+        }
+        if levers
+            .anchor_draw
+            .iter()
+            .any(|w| !w.is_finite() || *w < 0.0)
+            || levers.anchor_draw.iter().sum::<f32>() <= 0.0
+        {
+            return Err(invalid(
+                "anchor_draw: Gewichte nicht negativ, zusammen positiv".into(),
+            ));
         }
         if (levers.anchor_main + 3.0 * levers.anchor_rest - 1.0).abs() > 1e-4 {
             return Err(invalid(
@@ -287,6 +375,24 @@ impl DiplomacyData {
         }
         if !(0.0..=100.0).contains(&levers.exhaustion) {
             return Err(invalid("exhaustion muss zwischen 0 und 100 liegen".into()));
+        }
+        if !(0.0..=1.0).contains(&levers.strike_win)
+            || !(0.0..=1.0).contains(&levers.want_boldness)
+            || levers.subjugation_cost.is_nan()
+            || levers.subjugation_cost < 0.0
+            || levers.crowding_years.is_nan()
+            || levers.crowding_years <= 0.0
+            || levers.crowding_weight < 0.0
+            || levers.scarcity_weight < 0.0
+            || !(0.0..=1.0).contains(&levers.swap_tranche)
+            || levers.mobilize_factor < 1.0
+            || levers.plan_years == 0
+        {
+            return Err(invalid(
+                "strike_win und swap_tranche in 0..1, crowding_years positiv, Gewichte nicht \
+                 negativ, mobilize_factor ab 1, plan_years positiv erwartet"
+                    .into(),
+            ));
         }
         if levers.clues_kept == 0 || levers.acts_kept == 0 || levers.war_max_months == 0 {
             return Err(invalid(

@@ -143,6 +143,49 @@ pub fn terms_band(
     }
 }
 
+/// Welten, die `victor` von `yielder` im Band fordern kann: die Kolonien, die seiner
+/// Hauptwelt am nächsten liegen, höchstens `max_cede`, zusammen höchstens `cede_share` der
+/// Bevölkerung des Nachgebenden. Nie dessen Hauptwelt.
+pub fn cessions(
+    galaxy: &Galaxy,
+    polities: &crate::polity::Polities,
+    victor: PolityId,
+    yielder: PolityId,
+    band: TermsBand,
+    levers: &DiplomacyLevers,
+) -> Vec<PlanetId> {
+    if !band.concessions || band.cede_share <= 0.0 {
+        return Vec::new();
+    }
+    let Some(seat) = polities.get(victor).capital else {
+        return Vec::new();
+    };
+    let hops = galaxy.hops_from(galaxy.planet(seat).system);
+    let capital = polities.get(yielder).capital;
+    let mut near: Vec<(u32, f64, PlanetId)> = galaxy
+        .planets_of(yielder)
+        .filter(|planet| Some(planet.id) != capital)
+        .map(|planet| {
+            let distance = hops.get(planet.system.index()).copied().unwrap_or(u32::MAX);
+            (distance, planet.population, planet.id)
+        })
+        .collect();
+    near.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+    let limit = band.cede_share * galaxy.population_of(yielder);
+    let mut ceded = 0.0;
+    let mut chosen = Vec::new();
+    for (_, population, planet) in near {
+        if chosen.len() >= levers.max_cede {
+            break;
+        }
+        if ceded + population <= limit {
+            ceded += population;
+            chosen.push(planet);
+        }
+    }
+    chosen
+}
+
 /// Liegen die Bedingungen im Band? `demand`: Der Sieger fordert sie (vom Unterlegenen
 /// angeboten gilt jedes Angebot).
 pub fn check_terms(
@@ -257,6 +300,36 @@ pub enum Diktat {
     Imposed { victor: PolityId, terms: PeaceTerms },
 }
 
+/// Endkampf (`Endgame::final_struggle`), Krieg zwischen zwei souveränen Verbünden: Nach
+/// `war_max_months` unterwirft sich, wer zurückliegt, wie knapp auch immer und ohne
+/// Rücksicht auf Müdigkeit und Kriegsziel. So endet der Stillstand zweier Souveräne, die
+/// keinen Frieden zu Bedingungen schließen (etwa weil eine Seite nie antwortet). Vorher
+/// gilt [`diktat`].
+pub fn final_diktat(
+    war: &War,
+    a: PolityId,
+    b: PolityId,
+    weariness: [f64; 2],
+    capital_taken: [bool; 2],
+    tick: u64,
+    levers: &DiplomacyLevers,
+) -> Option<Diktat> {
+    if months(war, tick) < levers.war_max_months {
+        return diktat(war, a, b, weariness, capital_taken, tick, levers);
+    }
+    let score = score_for(war, 0, weariness, levers);
+    let (victor, yielder) = if score >= 0.0 { (a, b) } else { (b, a) };
+    Some(Diktat::Imposed {
+        victor,
+        terms: PeaceTerms {
+            yielder: Some(yielder),
+            cede: Vec::new(),
+            tribute_years: 0,
+            subjugate: true,
+        },
+    })
+}
+
 /// Monatlich: Endet dieser Krieg von selbst? Nach `war_max_months` oder bei voller Bilanz
 /// diktiert der Vorsprung; sind dann beide erschöpft (`exhaustion`), oder liegt keiner
 /// deutlich vorn, endet er ohne Sieger. Vorher endet kein Krieg von selbst: Die
@@ -344,7 +417,9 @@ mod tests {
         let mut limited = war();
         let attacker = PolityId(0);
         let defender = PolityId(1);
-        let small = terms_band(Some(&limited), 10.0, false, attacker, &levers);
+        // Knapp unter der Schwelle des Tributs: nichts zu fordern.
+        let below = levers.terms_tribute - 1.0;
+        let small = terms_band(Some(&limited), below, false, attacker, &levers);
         assert!(!small.concessions && !small.subjugation);
         let mid = terms_band(Some(&limited), 30.0, false, attacker, &levers);
         assert!(mid.concessions && !mid.subjugation && mid.cede_share > 0.0);

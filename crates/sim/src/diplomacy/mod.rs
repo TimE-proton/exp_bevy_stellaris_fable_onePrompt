@@ -38,6 +38,7 @@ pub mod evidence;
 pub mod occasion;
 pub mod proposals;
 pub mod relations;
+pub mod rules;
 pub mod sight;
 pub mod survey;
 pub mod treaties;
@@ -132,6 +133,99 @@ pub struct Diplomacy {
     /// Nur der erste Antrag eines Jahres zählt als Indiz.
     #[serde(default)]
     pub bind_year: BTreeMap<(PolityId, PolityId), u64>,
+    /// Tag, an dem eine Gemeinschaft einer anderen zuletzt den Krieg erklärt oder etwas
+    /// anderes als Frieden vorgeschlagen hat: Wer ein Jahr lang nichts davon tat, hält
+    /// sich zurück ([`evidence::restraint_acts`]).
+    #[serde(default)]
+    pub last_approach: BTreeMap<(PolityId, PolityId), u64>,
+    /// Im Endkampf (`Endgame::final_struggle`) die Häupter der souveränen Verbünde, sonst
+    /// leer; zu jedem Monatsbeginn neu bestimmt. Ein Krieg zwischen zweien von ihnen endet
+    /// nur mit einer Unterwerfung.
+    #[serde(default)]
+    pub last_stand: Vec<PolityId>,
+    /// Zählwerk über die ganze Partie, für Berichte und Sweeps.
+    #[serde(default)]
+    pub tally: DiplomacyTally,
+}
+
+/// Zählwerk der Diplomatie über die ganze Partie. Es zählt nur, was öffentlich geschah.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DiplomacyTally {
+    /// Geschlossene Verträge je Art, in der Reihenfolge von `TreatyKind::ALL`.
+    pub treaties: [u32; 6],
+    /// Erklärte Kriege je Ziel: begrenzt, Unterwerfung.
+    pub wars: [u32; 2],
+    /// Friedensschlüsse: [`PeaceKind`] als Stelle.
+    pub peaces: [u32; 5],
+    /// Vertragsbrüche, Kündigungen, verhängte Embargos.
+    pub breaches: u32,
+    pub denounced: u32,
+    pub embargoes: u32,
+    /// Vereinigungen, gewollte Unterstellungen (Schutz) und Unterwerfungen.
+    pub merges: u32,
+    pub protectorates: u32,
+    pub subjugations: u32,
+    /// Je Gemeinschaft (Stelle = Nummer).
+    pub by_polity: Vec<ActorTally>,
+}
+
+/// Wie ein Krieg endete.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PeaceKind {
+    /// Vereinbart, ohne Bedingungen.
+    White = 0,
+    /// Vereinbart, mit Tribut oder Abtretungen.
+    Terms = 1,
+    /// Vereinbart, mit Unterwerfung.
+    Subjugation = 2,
+    /// Durch das Diktat (Frist oder volle Bilanz).
+    Diktat = 3,
+    /// Durch einen Befehl ohne Zustimmung der anderen Seite (Drehbücher, Prüfungen).
+    Imposed = 4,
+}
+
+/// Was eine Gemeinschaft über die Partie getan hat.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActorTally {
+    /// Erklärte Kriege, davon mit dem Ziel der Unterwerfung.
+    pub wars: u32,
+    pub subjugation_wars: u32,
+    /// Geschlossene Verträge (als eine der beiden Seiten).
+    pub treaties: u32,
+    /// Angetragene Bindungen (Vertragsvorschläge).
+    pub bind_proposals: u32,
+    /// Gebrochene und gekündigte Verträge.
+    pub breaches: u32,
+    pub denounced: u32,
+    /// Verhängte Embargos.
+    pub embargoes: u32,
+    /// Vereinigungen, an denen sie beteiligt war.
+    pub merges: u32,
+    /// Unterwerfungen, die sie als Siegerin durchsetzte.
+    pub subjugated: u32,
+}
+
+impl DiplomacyTally {
+    /// Das Zählwerk einer Gemeinschaft.
+    pub fn actor(&mut self, polity: PolityId) -> &mut ActorTally {
+        if self.by_polity.len() <= polity.index() {
+            self.by_polity
+                .resize(polity.index() + 1, ActorTally::default());
+        }
+        &mut self.by_polity[polity.index()]
+    }
+
+    /// Das Zählwerk einer Gemeinschaft zum Lesen.
+    pub fn of(&self, polity: PolityId) -> ActorTally {
+        self.by_polity
+            .get(polity.index())
+            .copied()
+            .unwrap_or_default()
+    }
+
+    pub fn peace(&mut self, kind: PeaceKind) {
+        self.peaces[kind as usize] += 1;
+    }
 }
 
 impl Diplomacy {
@@ -187,6 +281,22 @@ impl Diplomacy {
             .sum::<f32>()
             .sqrt();
         (1.0 - distance / 3.0f32.sqrt()).clamp(0.0, 1.0)
+    }
+
+    /// Kulturelle Nähe, die eine Union und eine Vereinigung der beiden heute verlangen:
+    /// `merge_affinity`, gesenkt um `affinity_relief` mal der kleineren Not der beiden.
+    /// Wo niemand mehr wachsen kann, rücken auch Fremde zusammen.
+    pub fn merge_affinity_needed(
+        &self,
+        levers: &crate::data::DiplomacyLevers,
+        a: PolityId,
+        b: PolityId,
+    ) -> f32 {
+        let want = self
+            .surveyed(a)
+            .want(levers)
+            .min(self.surveyed(b).want(levers));
+        (levers.merge_affinity - levers.affinity_relief * want).clamp(0.0, 1.0)
     }
 
     /// Herrscht zwischen den Verbünden der beiden Krieg? Wer untersteht, teilt die Kriege
@@ -280,6 +390,22 @@ impl Diplomacy {
         })
     }
 
+    /// Je System: Dürfen Flotten von `mover` es betreten ([`Diplomacy::may_enter`] nach dem
+    /// Besitzer des Systems)? Bei offenen Grenzen (`closed_borders` aus) überall.
+    pub fn access_map(
+        &self,
+        galaxy: &crate::galaxy::Galaxy,
+        data: &GameData,
+        mover: PolityId,
+    ) -> Vec<bool> {
+        let closed = data.diplomacy.levers.closed_borders;
+        galaxy
+            .systems
+            .iter()
+            .map(|system| !closed || self.may_enter(mover, galaxy.system_owner(system.id)))
+            .collect()
+    }
+
     /// Zahl der Verträge zwischen den Häuptern der beiden.
     pub fn rungs(&self, a: PolityId, b: PolityId) -> usize {
         let (a, b) = (self.head(a), self.head(b));
@@ -324,6 +450,13 @@ impl Diplomacy {
     }
 
     /// Offene Vorschläge zwischen den beiden, in beide Richtungen.
+    /// Ist der Krieg der beiden einer des Endkampfs (beide sind Häupter souveräner
+    /// Verbünde, und die Galaxie steht still)?
+    pub fn is_last_stand(&self, a: PolityId, b: PolityId) -> bool {
+        let (a, b) = (self.head(a), self.head(b));
+        a != b && self.last_stand.contains(&a) && self.last_stand.contains(&b)
+    }
+
     pub fn proposals_between(&self, a: PolityId, b: PolityId) -> impl Iterator<Item = &Proposal> {
         self.proposals.iter().filter(move |proposal| {
             (proposal.from == a && proposal.to == b) || (proposal.from == b && proposal.to == a)
@@ -464,6 +597,11 @@ pub fn declare_war_with(
         took_capital: [false; 2],
     });
     diplomacy.wars.insert(pair(aggressor, target));
+    let subjugation = aim == WarAim::Subjugation;
+    diplomacy.tally.wars[usize::from(subjugation)] += 1;
+    let actor = diplomacy.tally.actor(aggressor);
+    actor.wars += 1;
+    actor.subjugation_wars += u32::from(subjugation);
     // Offene Vorschläge zwischen den beiden außer Frieden verfallen.
     proposals::drop_between(diplomacy, aggressor, target, |deal| {
         !matches!(deal, Deal::Peace(_))
@@ -583,6 +721,9 @@ pub fn forget_polity(diplomacy: &mut Diplomacy, polity: PolityId) {
         .pending_acts
         .retain(|act| !involved(act.actor, act.toward));
     diplomacy.bind_year.retain(|(a, b), _| !involved(*a, *b));
+    diplomacy
+        .last_approach
+        .retain(|(a, b), _| !involved(*a, *b));
 }
 
 /// Eine Gemeinschaft untersteht fortan einem Oberhaupt: Ihre eigenen Verträge,
@@ -758,6 +899,7 @@ fn daily_diplomacy(
 #[allow(clippy::too_many_arguments)]
 fn monthly_survey(
     data: Res<GameData>,
+    config: Res<crate::state::SimConfig>,
     clock: Res<crate::clock::SimClock>,
     galaxy: Res<crate::galaxy::Galaxy>,
     polities: Res<Polities>,
@@ -779,6 +921,20 @@ fn monthly_survey(
         research: &research,
     };
     survey::survey(&inputs, &mut diplomacy, &economy, clock.day());
+    let restraint = evidence::restraint_acts(&sight::Ground {
+        data: &data,
+        galaxy: &galaxy,
+        polities: &polities,
+        diplomacy: &diplomacy,
+        fleets: &fleets,
+        research: &research,
+        finance: &finance,
+        seed: config.seed,
+        day: clock.day(),
+    });
+    for act in restraint {
+        evidence::log_act(&mut diplomacy, act);
+    }
     survey::pay_tributes(
         &data,
         &polities,
@@ -790,7 +946,8 @@ fn monthly_survey(
     );
 }
 
-/// Monatsbeginn: Kriege, die von selbst enden ([`war::diktat`]).
+/// Monatsbeginn: Kriege, die von selbst enden ([`war::diktat`]); nicht die eines
+/// Drehbuchs.
 fn settle_wars(
     clock: Res<crate::clock::SimClock>,
     mut params: crate::polity::succession::SuccessionParams,
@@ -798,18 +955,49 @@ fn settle_wars(
     let tick = clock.tick;
     let mut succession = params.borrow();
     let levers = succession.data.diplomacy.levers.clone();
+    // Vermerke des Drehbuchs, die keinem laufenden Krieg mehr gelten, verfallen.
+    succession
+        .ai
+        .prune_scripted_wars(succession.diplomacy, tick / TICKS_PER_DAY);
     let wars: Vec<(PolityId, PolityId)> = succession.diplomacy.wars.iter().copied().collect();
+    // Im Endkampf entscheidet ein Krieg zwischen zwei Souveränen über die Unterwerfung.
+    let day = tick / TICKS_PER_DAY;
+    let sovereigns: Vec<PolityId> = if succession
+        .endgame
+        .final_struggle(day, levers.endgame_still_years)
+        && rules::strategy_open(succession.data, day)
+    {
+        let census = crate::endgame::census(
+            succession.galaxy,
+            succession.polities,
+            succession.diplomacy,
+            succession.endgame,
+        );
+        crate::endgame::sovereign_heads(&census, &succession.data.balance.endgame)
+    } else {
+        Vec::new()
+    };
+    succession.diplomacy.last_stand = sovereigns.clone();
     for (a, b) in wars {
         let Some(known) = succession.diplomacy.war_between(a, b).cloned() else {
             continue;
         };
+        // Einen Krieg, den ein Drehbuch erklärt hat, beendet nur das Drehbuch.
+        if succession.ai.is_scripted_war(succession.diplomacy, a, b) {
+            continue;
+        }
         let wear = [
             war::weariness(succession.finance, a),
             war::weariness(succession.finance, b),
         ];
         // Stelle 0 ist die kleinere Nummer, wie in den Feldern je Seite.
-        let Some(diktat) = war::diktat(&known, a, b, wear, known.took_capital, tick, &levers)
-        else {
+        let last_stand = sovereigns.contains(&a) && sovereigns.contains(&b);
+        let decide = if last_stand {
+            war::final_diktat
+        } else {
+            war::diktat
+        };
+        let Some(diktat) = decide(&known, a, b, wear, known.took_capital, tick, &levers) else {
             continue;
         };
         let truce = succession.data.balance.military.truce_days;
@@ -819,16 +1007,24 @@ fn settle_wars(
         };
         let concluded = imposed.is_some_and(|(victor, terms)| {
             let yielder = if victor == a { b } else { a };
+            // Im Endkampf gilt die Unterwerfung als Angebot des Unterlegenen: Sie steht
+            // außerhalb des Bandes seines Vorsprungs.
+            let (from, to) = if last_stand {
+                (yielder, victor)
+            } else {
+                (victor, yielder)
+            };
             let proposal = Proposal {
                 id: u32::MAX,
-                from: victor,
-                to: yielder,
+                from,
+                to,
                 deal: Deal::Peace(terms),
                 made_day: tick / TICKS_PER_DAY,
                 expires_day: tick / TICKS_PER_DAY,
             };
             proposals::conclude(&mut succession, &proposal, tick).is_ok()
         });
+        succession.diplomacy.tally.peace(PeaceKind::Diktat);
         if !concluded {
             let _ = make_peace(
                 succession.diplomacy,
