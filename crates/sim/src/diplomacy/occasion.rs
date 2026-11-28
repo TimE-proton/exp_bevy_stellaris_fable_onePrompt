@@ -381,6 +381,8 @@ pub enum DeclineReason {
     Sovereignty,
     /// In der Gründerzeit geht niemand Bindungen ein.
     Founding,
+    /// Im Endkampf endet ein Krieg nur mit einer Unterwerfung.
+    LastStand,
 }
 
 impl DeclineReason {
@@ -394,6 +396,7 @@ impl DeclineReason {
             DeclineReason::TermsTooHarsh => "Bedingungen zu hart",
             DeclineReason::Sovereignty => "Eigenständigkeit",
             DeclineReason::Founding => "noch in der Gründerzeit",
+            DeclineReason::LastStand => "Endkampf",
         }
     }
 }

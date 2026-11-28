@@ -4,8 +4,10 @@
 // beginnt mit einer davon als Schwerpunkt (anchor_main, die übrigen je anchor_rest) und
 // treibt unter öffentlichem Druck (Verflechtung, Gelegenheit, Bedrohung, Knappheit) davon
 // weg (drift), zieht aber zu ihrem Anker zurück (anchor_weight). Beobachter kennen nur die
-// reinen Profile unten und messen jede öffentliche Tat daran: Ihre Einschätzung ist ein
-// Schluss aus Taten, nie ein Blick in die Führung.
+// Profile unten und die Regel der Anker: Sie messen jede öffentliche Tat an den vier
+// möglichen Anfangsmischungen (Schwerpunkt anchor_main, sonst anchor_rest), mit der
+// weicheren Wahl observer_temperature. Ihre Einschätzung ist ein Schluss aus Taten, nie
+// ein Blick in die Führung.
 //
 // Utilitäten (siehe crates/sim/src/diplomacy/occasion.rs):
 //   Zuschlagen = (grab·Beute·(1+Not) + prevent·Fenster)·Sieg − Abhängigkeit
@@ -22,12 +24,16 @@
         // Beobachter bewerten weicher, als gewählt wird: Sie sehen die Lage nur von außen.
         observer_temperature: 0.20,
         observer_tremble: 0.02,
-        anchor_main: 0.70,
-        anchor_rest: 0.10,
+        // Gemessen (24 Partien, 100 Jahre): Mit 0,70/0,10 und anchor_weight 1 trieben die
+        // Haltungen unter Verflechtung so weit ins Kooperative, dass die Grundhaltungen
+        // kaum noch verschieden handelten und Beobachter sie nur zu 30 % erkannten; mit
+        // 0,85/0,05 und anchor_weight 2 zu 45 bis 54 %.
+        anchor_main: 0.85,
+        anchor_rest: 0.05,
         // Jede Gemeinschaft zieht ihre Grundhaltung für sich: kooperativ, opportunistisch,
         // misstrauisch, expansionistisch.
         anchor_draw: (1.0, 1.0, 1.0, 1.0),
-        anchor_weight: 1.0,
+        anchor_weight: 2.0,
         drift: 0.04,
         def_adv: 0.8,
         minor_share: 0.06,
@@ -118,6 +124,9 @@
         merge_lead_min: 0.40,
         contact_trade: 0.2,
         contact_union: 1.5,
+        // Endkampf: Nach so vielen Jahren ohne Änderung der Zahl der Souveräne entscheidet
+        // ein Krieg zwischen zweien über die Unterwerfung.
+        endgame_still_years: 30,
     ),
     archetypes: [
         (key: "kooperativ", label: "kooperativ",

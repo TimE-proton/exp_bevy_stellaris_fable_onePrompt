@@ -997,6 +997,10 @@ fn breach(ctx: &mut CommandContext, breaker: PolityId, victim: PolityId, broken:
     ctx.ai.minds.jolt(victim, crate::ai::mind::Jolt::Betrayed);
 }
 
+/// Ein wiederholtes Angebot oder eine wiederholte Absage mit demselben Wortlaut steht erst
+/// nach einem Jahr wieder in der Chronik.
+const CHRONICLE_REPEAT_TICKS: u64 = crate::clock::DAYS_PER_YEAR * crate::clock::TICKS_PER_DAY;
+
 /// Kriegserklärung mit Ziel. Die Erklärung und das Ziel sind öffentliche Taten.
 fn declare(
     ctx: &mut CommandContext,
@@ -1126,14 +1130,15 @@ fn propose(
         );
     }
     // Verträge und Anteilstausch sind Alltag: Die Chronik nennt nur, was geschlossen wird.
+    // Dasselbe Angebot steht höchstens einmal im Jahr darin.
     if !matches!(deal, Deal::Treaty(_) | Deal::Swap { .. }) {
         let who = ctx.polities.get(polity).name.clone();
         let label = deal.label(&ctx.polities);
-        ctx.chronicle.push(
+        ctx.chronicle.push_unless_recent(
             tick,
+            CHRONICLE_REPEAT_TICKS,
             ChronicleKind::Diplomacy,
             Some(polity),
-            None,
             format!("{who} schlägt {whom} vor: {label}."),
         );
     }
@@ -1223,11 +1228,11 @@ fn answer(ctx: &mut CommandContext, polity: PolityId, id: u32, accept: bool) -> 
             Deal::Peace(_) | Deal::Merge { .. } | Deal::Protectorate { .. }
         ) {
             let who = ctx.polities.get(polity).name.clone();
-            ctx.chronicle.push(
+            ctx.chronicle.push_unless_recent(
                 tick,
+                CHRONICLE_REPEAT_TICKS,
                 ChronicleKind::Diplomacy,
                 Some(polity),
-                None,
                 format!(
                     "{who} lehnt ab: {label} ({sender}). Grund: {}.",
                     reason.label()

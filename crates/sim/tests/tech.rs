@@ -567,8 +567,15 @@ fn technology_leads_arise_and_follow_what_a_community_values() {
                     .unwrap()
             };
             let points = |id: PolityId| research.get(id).unwrap().points_total;
+            // Wer in der Partie durch Abspaltung entstand, erbte seine Stufen: Sie folgen
+            // nicht seinen eigenen Vorlieben.
+            let founded = |id: PolityId| id.index() >= data.galaxy.polities as usize;
             for (other, _) in &tiers {
-                if focus(*other) * 2.0 > focus(keenest) || points(*other) > points(keenest) * 1.5 {
+                if focus(*other) * 2.0 > focus(keenest)
+                    || points(*other) > points(keenest) * 1.5
+                    || founded(*other)
+                    || founded(keenest)
+                {
                     continue;
                 }
                 assert!(
@@ -1833,7 +1840,8 @@ fn a_notebook_kept_for_decades_shows_no_more_than_the_latest_picture() {
     let data = data();
     let spread = data.balance.research.estimate_spread;
     let years = 45;
-    let mut sim = observer(2);
+    // Ein Seed, in dem 45 Jahre lang kein Gefecht vollen Einblick gibt.
+    let mut sim = observer(3);
     let count = sim.polities().list.len();
     let pairs: Vec<(usize, usize)> = (0..count)
         .flat_map(|viewer| (0..count).map(move |target| (viewer, target)))

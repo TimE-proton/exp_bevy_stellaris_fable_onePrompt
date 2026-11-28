@@ -138,6 +138,11 @@ pub struct Diplomacy {
     /// sich zurück ([`evidence::restraint_acts`]).
     #[serde(default)]
     pub last_approach: BTreeMap<(PolityId, PolityId), u64>,
+    /// Im Endkampf (`Endgame::final_struggle`) die Häupter der souveränen Verbünde, sonst
+    /// leer; zu jedem Monatsbeginn neu bestimmt. Ein Krieg zwischen zweien von ihnen endet
+    /// nur mit einer Unterwerfung.
+    #[serde(default)]
+    pub last_stand: Vec<PolityId>,
     /// Zählwerk über die ganze Partie, für Berichte und Sweeps.
     #[serde(default)]
     pub tally: DiplomacyTally,
@@ -429,6 +434,13 @@ impl Diplomacy {
     }
 
     /// Offene Vorschläge zwischen den beiden, in beide Richtungen.
+    /// Ist der Krieg der beiden einer des Endkampfs (beide sind Häupter souveräner
+    /// Verbünde, und die Galaxie steht still)?
+    pub fn is_last_stand(&self, a: PolityId, b: PolityId) -> bool {
+        let (a, b) = (self.head(a), self.head(b));
+        a != b && self.last_stand.contains(&a) && self.last_stand.contains(&b)
+    }
+
     pub fn proposals_between(&self, a: PolityId, b: PolityId) -> impl Iterator<Item = &Proposal> {
         self.proposals.iter().filter(move |proposal| {
             (proposal.from == a && proposal.to == b) || (proposal.from == b && proposal.to == a)
@@ -932,6 +944,24 @@ fn settle_wars(
         .ai
         .prune_scripted_wars(succession.diplomacy, tick / TICKS_PER_DAY);
     let wars: Vec<(PolityId, PolityId)> = succession.diplomacy.wars.iter().copied().collect();
+    // Im Endkampf entscheidet ein Krieg zwischen zwei Souveränen über die Unterwerfung.
+    let day = tick / TICKS_PER_DAY;
+    let sovereigns: Vec<PolityId> = if succession
+        .endgame
+        .final_struggle(day, levers.endgame_still_years)
+        && rules::strategy_open(succession.data, day)
+    {
+        let census = crate::endgame::census(
+            succession.galaxy,
+            succession.polities,
+            succession.diplomacy,
+            succession.endgame,
+        );
+        crate::endgame::sovereign_heads(&census, &succession.data.balance.endgame)
+    } else {
+        Vec::new()
+    };
+    succession.diplomacy.last_stand = sovereigns.clone();
     for (a, b) in wars {
         let Some(known) = succession.diplomacy.war_between(a, b).cloned() else {
             continue;
@@ -945,8 +975,13 @@ fn settle_wars(
             war::weariness(succession.finance, b),
         ];
         // Stelle 0 ist die kleinere Nummer, wie in den Feldern je Seite.
-        let Some(diktat) = war::diktat(&known, a, b, wear, known.took_capital, tick, &levers)
-        else {
+        let last_stand = sovereigns.contains(&a) && sovereigns.contains(&b);
+        let decide = if last_stand {
+            war::final_diktat
+        } else {
+            war::diktat
+        };
+        let Some(diktat) = decide(&known, a, b, wear, known.took_capital, tick, &levers) else {
             continue;
         };
         let truce = succession.data.balance.military.truce_days;
@@ -956,10 +991,17 @@ fn settle_wars(
         };
         let concluded = imposed.is_some_and(|(victor, terms)| {
             let yielder = if victor == a { b } else { a };
+            // Im Endkampf gilt die Unterwerfung als Angebot des Unterlegenen: Sie steht
+            // außerhalb des Bandes seines Vorsprungs.
+            let (from, to) = if last_stand {
+                (yielder, victor)
+            } else {
+                (victor, yielder)
+            };
             let proposal = Proposal {
                 id: u32::MAX,
-                from: victor,
-                to: yielder,
+                from,
+                to,
                 deal: Deal::Peace(terms),
                 made_day: tick / TICKS_PER_DAY,
                 expires_day: tick / TICKS_PER_DAY,

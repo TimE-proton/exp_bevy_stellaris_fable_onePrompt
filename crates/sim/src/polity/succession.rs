@@ -395,6 +395,7 @@ impl<'a> Succession<'a> {
             battles_counted_until: _,
             bind_year: _,
             last_approach: _,
+            last_stand: _,
             // Das Zählwerk wächst mit, wenn die Neue etwas tut.
             tally: _,
         } = &mut **diplomacy;
@@ -437,6 +438,8 @@ impl<'a> Succession<'a> {
             free_states: _,
             player: _,
             outcome: _,
+            sovereigns: _,
+            sovereigns_since: _,
         } = &**endgame;
 
         // Werke und Frachter der Neuen rechnen vom selben Takt an mit der geerbten Technik.

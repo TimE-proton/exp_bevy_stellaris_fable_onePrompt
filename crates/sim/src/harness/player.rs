@@ -15,6 +15,10 @@
 //!   Jahr 100 an wagt sie auch Stärkere. Verträge, Schutz und Vereinigung lehnt sie ab;
 //!   Kriege, die andere ihr erklären, beendet sie gern ohne Bedingungen. Ihre Flotten führt
 //!   ein Drehbuch ([`super::ScriptedAct::Command`]).
+//! - [`PlayerStyle::Holdout`] verweigert sich: Sie schlägt nichts vor und beantwortet
+//!   nichts; Vorschläge an sie verfallen. Wirtschaft und Flotten führt weiter die KI. So
+//!   prüft der Sweep, dass auch eine Partie mit einer Gemeinschaft, die nie verhandelt,
+//!   genau einmal endet.
 
 use super::Headless;
 use crate::ai::AiState;
@@ -33,6 +37,8 @@ pub enum PlayerStyle {
     Diplomat,
     /// Eroberung durch Kriege mit dem Ziel der Unterwerfung.
     Conqueror,
+    /// Verweigerung: keine Vorschläge, keine Antworten.
+    Holdout,
 }
 
 /// Vom Beginn dieses Jahres an erklärt der Eroberer Kriege.
@@ -69,10 +75,14 @@ pub fn play(sim: &mut Headless, who: PolityId, style: PlayerStyle) {
         if !alive || !ground.diplomacy.is_free(who) {
             return;
         }
+        if style == PlayerStyle::Holdout {
+            return;
+        }
         let mut commands = answers(&ground, who, style);
         match style {
             PlayerStyle::Diplomat => diplomat(&ground, who, &mut commands),
             PlayerStyle::Conqueror => conqueror(&ground, who, &mut commands),
+            PlayerStyle::Holdout => {}
         }
         commands
     };
@@ -105,7 +115,7 @@ fn answers(ground: &Ground, who: PolityId, style: PlayerStyle) -> Vec<SimCommand
                         || lead <= -30.0
                         || (theirs && terms.yielder != Some(who))
                 }
-                (PlayerStyle::Conqueror, _) => false,
+                (PlayerStyle::Conqueror | PlayerStyle::Holdout, _) => false,
             };
             SimCommand::AnswerProposal {
                 proposal: proposal.id,
@@ -169,7 +179,9 @@ fn diplomat(ground: &Ground, who: PolityId, out: &mut Vec<SimCommand>) {
             propose(ground, who, other, Deal::Merge { lead: who }, out);
             continue;
         }
-        if ground.diplomacy.surveyed(other).power < levers.minor_share {
+        // Schutz für Kleine, sobald gemessen ist, wer klein ist.
+        let power = ground.diplomacy.surveyed(other).power;
+        if power > 0.0 && power < levers.minor_share {
             propose(ground, who, other, Deal::Protectorate { ward: other }, out);
         }
         if let Some(kind) = next_rung(ground, who, other) {

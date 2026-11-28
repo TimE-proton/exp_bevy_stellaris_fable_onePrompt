@@ -44,6 +44,7 @@ use crate::diplomacy::sight::{Ground, Perspective};
 use crate::diplomacy::{
     Deal, Diplomacy, PeaceTerms, TreatyKind, WarAim, choice_probs, proposals, war,
 };
+use crate::endgame::Endgame;
 use crate::ids::{IssuerId, PolityId};
 use crate::rng::{Domain, Rng};
 use crate::state::SimConfig;
@@ -170,6 +171,7 @@ fn offer(ground: &Ground, queue: &mut CommandQueue, me: PolityId, to: PolityId, 
 /// KI-geführten freien Gemeinschaft.
 pub fn diplomatic_month(
     ground: &Ground,
+    endgame: &Endgame,
     config: &SimConfig,
     ai: &mut AiState,
     queue: &mut CommandQueue,
@@ -213,9 +215,62 @@ pub fn diplomatic_month(
         .copied()
         .filter(|me| led_by_ai(config, ai, ground, *me))
         .collect();
+    if endgame.final_struggle(day, levers.endgame_still_years) {
+        last_stand(ground, endgame, ai, &led);
+    }
     for me in led {
         lead_community(ground, config, ai, queue, me, &free);
     }
+}
+
+/// Endkampf: Der stärkste von der KI geführte Souverän plant den Schlag gegen den
+/// schwächsten anderen Souverän, mit dem Ziel der Unterwerfung, und wartet dabei auf
+/// keine Siegaussicht. Wer schon Krieg führt, schlägt erst nach dessen Ende zu.
+fn last_stand(ground: &Ground, endgame: &Endgame, ai: &mut AiState, led: &[PolityId]) {
+    let data = ground.data;
+    let levers = &data.diplomacy.levers;
+    let day = ground.day;
+    let census = crate::endgame::census(ground.galaxy, ground.polities, ground.diplomacy, endgame);
+    let heads = crate::endgame::sovereign_heads(&census, &data.balance.endgame);
+    let power = |id: PolityId| ground.diplomacy.surveyed(id).power;
+    let Some(me) = heads
+        .iter()
+        .copied()
+        .filter(|id| led.contains(id))
+        .max_by(|a, b| power(*a).total_cmp(&power(*b)).then(b.cmp(a)))
+    else {
+        return;
+    };
+    let Some(target) = heads
+        .iter()
+        .copied()
+        .filter(|id| *id != me)
+        .map(|id| (ground.power_estimate(Some(me), id), id))
+        .min_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)))
+        .map(|(_, id)| id)
+    else {
+        return;
+    };
+    if ground.diplomacy.at_war(me, target)
+        || ai
+            .minds
+            .plan(me, target)
+            .is_some_and(|plan| plan.last_stand)
+    {
+        return;
+    }
+    ai.minds.set_plan(
+        me,
+        target,
+        Some(Plan {
+            kind: PlanKind::Strike(WarAim::Subjugation),
+            made_day: day,
+            ready_day: day + levers.prep_days,
+            until_day: day + 10 * DAYS_PER_YEAR,
+            denounced: false,
+            last_stand: true,
+        }),
+    );
 }
 
 /// Die Führung einer Gemeinschaft in einem Monat.
@@ -353,6 +408,7 @@ fn open_toward(
             ready_day: day + levers.prep_days,
             until_day,
             denounced: false,
+            last_stand: false,
         }),
     );
 }
@@ -444,7 +500,7 @@ fn pursue_strike(
         return;
     }
     let picture = ground.picture(Perspective::Own, me, other);
-    if !strike_ready(&picture, profile, levers) {
+    if !plan.last_stand && !strike_ready(&picture, profile, levers) {
         return;
     }
     push(
@@ -617,6 +673,8 @@ fn seek_peace(
     if months < levers.peace_min_months {
         return;
     }
+    // Im Endkampf bietet nur Frieden an, wer die Unterwerfung fordern oder anbieten kann.
+    let last_stand = ground.diplomacy.is_last_stand(me, other);
     let lead = war::lead_of(ground.diplomacy, ground.finance, levers, me, other);
     let weary = war::weariness(ground.finance, me);
     let band = war::terms_band(
@@ -634,18 +692,25 @@ fn seek_peace(
         tribute_years: half,
         subjugate,
     };
+    // Was der Vorsprung erlaubt: Tribut und die nächsten Kolonien des Gegners.
+    let demand = || PeaceTerms {
+        cede: war::cessions(ground.galaxy, ground.polities, me, other, band, levers),
+        ..yield_to(other, false)
+    };
     // Wer auf Unterwerfung aus ist, begnügt sich nicht mit Tribut, solange er nicht
     // müde ist und die halbe Frist nicht um ist, oder solange er vorn liegt: Dann wartet
     // er auf das Diktat.
     let pressing = aim == Some(WarAim::Subjugation)
         && ((weary < 50.0 && months < levers.war_max_months / 2) || lead >= levers.terms_tribute);
+    // Wer vorn liegt, fordert, was das Band erlaubt, auch müde: Ein Kriegsziel endet nicht
+    // ohne Ertrag, solange der Vorsprung reicht.
     let terms = if band.subjugation {
         Some(yield_to(other, true))
-    } else if lead >= levers.terms_tribute + 10.0 && !pressing {
-        Some(yield_to(other, false))
+    } else if band.concessions && !pressing {
+        Some(demand())
     } else if lead <= -2.0 * levers.terms_tribute {
         Some(yield_to(me, false))
-    } else if lead <= -levers.terms_tribute || weary >= 50.0 {
+    } else if lead <= -levers.terms_tribute || (weary >= 50.0 && !band.concessions) {
         Some(PeaceTerms::white())
     } else if months >= levers.status_quo_months && lead.abs() < levers.terms_tribute {
         let picture = ground.picture(Perspective::Own, me, other);
@@ -653,7 +718,7 @@ fn seek_peace(
     } else {
         None
     };
-    if let Some(terms) = terms {
+    if let Some(terms) = terms.filter(|terms| !last_stand || terms.subjugate) {
         offer(ground, queue, me, other, Deal::Peace(terms));
     }
 }

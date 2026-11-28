@@ -8,7 +8,7 @@ use sim::command::SimCommand;
 use sim::diplomacy::occasion::{BIND, Occasion, Picture, STRIKE, SUBJUGATE, choice_probs};
 use sim::diplomacy::{Archetype, Deal, Diplomacy, WarAim};
 use sim::endgame::{Endgame, Path};
-use sim::harness::{Headless, WarScript, nearest_neighbour, run_tracked};
+use sim::harness::{Headless, WarScript, holdout_player, nearest_neighbour, run_tracked};
 use sim::ids::PolityId;
 use sim::state::{SimConfig, money_drift};
 use std::sync::OnceLock;
@@ -290,4 +290,87 @@ fn behaviour_identifies_archetype() {
     println!("Treffer {share:.2} von {judged}: {confusion:?}");
     assert!(judged >= 100, "zu wenige Dossiers: {judged}");
     assert!(share >= 0.6, "Treffer {share:.2}: {confusion:?}");
+}
+
+/// Zwei Gemeinschaften, die nebeneinander bestehen, ohne dass eine nachgibt: Im Endkampf
+/// schlägt die KI zu, und der Krieg endet mit der Unterwerfung dessen, der zurückliegt.
+/// Das gilt auch, wenn die andere Seite nie verhandelt (ein Verweigerer nach Drehbuch).
+/// Klein gerechnet: zwei Gemeinschaften, kurze Fristen.
+#[test]
+fn a_stalemate_of_two_ends_in_the_last_stand() {
+    let mut small = data().clone();
+    small.galaxy.polities = 2;
+    let levers = &mut small.diplomacy.levers;
+    levers.endgame_still_years = 3;
+    levers.war_max_months = 24;
+    levers.prep_days = 30;
+    for script in [WarScript::default(), WarScript::new(holdout_player())] {
+        let holdout = !script.is_empty();
+        let (sim, violation, _) = run_tracked(&small, 2, 40 * DAYS_PER_YEAR, &script);
+        assert_eq!(violation, None, "Verweigerer: {holdout}");
+        let outcome = sim
+            .outcome()
+            .unwrap_or_else(|| panic!("die Partie endet (Verweigerer: {holdout})"));
+        assert!(outcome.survivor.is_some());
+        assert_eq!(end_entries(&sim), 1);
+        assert_eq!(money_drift(sim.world()), Some(0));
+        if holdout {
+            // Der Verweigerer hat nichts beantwortet: Er wurde unterworfen, oder er hat
+            // die KI im Endkampf unterworfen.
+            assert!(diplomacy(&sim).tally.subjugations >= 1);
+        }
+    }
+}
+
+/// Spielstand mitten in der Partie, nach der Gründerzeit: laufende Pläne der KI, ein Krieg
+/// des Drehbuchs und eine Gemeinschaft, deren Diplomatie ein Drehbuch führt, überstehen
+/// Speichern und Laden, und die Partie läuft danach bitgleich weiter.
+#[cfg(feature = "reveal")]
+#[test]
+fn strategy_survives_save_and_load_bit_for_bit() {
+    use sim::ai::AiState;
+    use sim::harness::{ScriptedAct, ScriptedEvent};
+    use sim::state::SaveGame;
+    let data = GameData::load_workspace().unwrap();
+    let year = DAYS_PER_YEAR;
+    let mut sim = Headless::new(
+        data.clone(),
+        SimConfig {
+            seed: 7,
+            player: None,
+        },
+    );
+    let a = PolityId(0);
+    let script = WarScript::new(vec![
+        ScriptedEvent {
+            day: 0,
+            act: ScriptedAct::Player {
+                who: PolityId(2),
+                style: sim::harness::PlayerStyle::Holdout,
+            },
+        },
+        ScriptedEvent {
+            day: 41 * year,
+            act: ScriptedAct::BorderWar { a },
+        },
+    ]);
+    script.run_until(&mut sim, 43 * year, false);
+    let ai = sim.world().resource::<AiState>();
+    assert!(ai.minds.plan_count() > 0, "die KI hat Pläne");
+    assert!(
+        !ai.scripted_wars.is_empty(),
+        "ein Krieg des Drehbuchs läuft"
+    );
+    assert!(!ai.diplomacy_hold.is_empty());
+    let text = sim.save().to_ron().unwrap();
+    let mut loaded = Headless::from_save(data.clone(), SaveGame::from_ron(&text).unwrap());
+    assert_eq!(loaded.hash(), sim.hash());
+    assert_eq!(
+        loaded.world().resource::<AiState>(),
+        sim.world().resource::<AiState>()
+    );
+    sim.run_days(400);
+    loaded.run_days(400);
+    assert_eq!(loaded.hash(), sim.hash());
+    assert_eq!(money_drift(loaded.world()), Some(0));
 }

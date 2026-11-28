@@ -99,6 +99,12 @@ pub fn declined_by_rule(
     proposal: &Proposal,
 ) -> Option<DeclineReason> {
     match &proposal.deal {
+        // Im Endkampf gibt es keinen Frieden ohne Unterwerfung.
+        Deal::Peace(terms)
+            if !terms.subjugate && ground.diplomacy.is_last_stand(me, proposal.from) =>
+        {
+            Some(DeclineReason::LastStand)
+        }
         Deal::Peace(_) => presses_on(ground, me, proposal).then_some(DeclineReason::Ahead),
         _ if !strategy_open(ground.data, ground.day) => Some(DeclineReason::Founding),
         Deal::Treaty(kind) if !rung_ripe(ground, me, proposal.from, *kind) => Some(

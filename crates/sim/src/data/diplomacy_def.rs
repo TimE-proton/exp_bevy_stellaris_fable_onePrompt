@@ -229,6 +229,11 @@ pub struct DiplomacyLevers {
     pub merge_lead_min: f32,
     pub contact_trade: f32,
     pub contact_union: f32,
+    /// Endkampf: Stehen mehrere souveräne Verbünde so viele Jahre unverändert
+    /// nebeneinander, schlägt der stärkste von der KI geführte gegen den schwächsten zu
+    /// (ohne auf seine Siegaussicht zu achten), und ein Krieg zwischen zwei Souveränen
+    /// endet nach `war_max_months` mit der Unterwerfung dessen, der zurückliegt.
+    pub endgame_still_years: u64,
 }
 
 impl DiplomacyLevers {

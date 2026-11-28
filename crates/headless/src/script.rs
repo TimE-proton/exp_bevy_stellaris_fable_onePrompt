@@ -49,7 +49,8 @@ pub struct ScriptArgs {
     /// Schutz für Kleine, nie Krieg). `eroberer`: Gemeinschaft 0 führt ein Spieler nach
     /// Drehbuch, der vom Jahr 20 an schwache Nachbarn mit dem Ziel der Unterwerfung angreift;
     /// er rüstet vom Jahr 15 an auf das Vierfache der Startflotte und hebt Truppen aus;
-    /// seine Flotten führt vom Jahr 20 an das Drehbuch.
+    /// seine Flotten führt vom Jahr 20 an das Drehbuch. `verweigerer`: Gemeinschaft 0 führt
+    /// ein Spieler nach Drehbuch, der nie verhandelt (kein Vorschlag, keine Antwort).
     #[arg(long, value_enum)]
     pub preset: Option<Preset>,
     /// Militärische Führung durch die KI, beliebig oft: WER (Nummer ab 0, `alle` für
@@ -69,6 +70,7 @@ pub enum Preset {
     Feldzug,
     Diplomat,
     Eroberer,
+    Verweigerer,
 }
 
 impl ScriptArgs {
@@ -91,11 +93,16 @@ impl ScriptArgs {
                 Preset::Feldzug => events.extend(sim::harness::campaign_wars()),
                 Preset::Diplomat => events.extend(sim::harness::diplomat_player()),
                 Preset::Eroberer => events.extend(sim::harness::conqueror_player()),
+                Preset::Verweigerer => events.extend(sim::harness::holdout_player()),
                 _ => events.extend(sim::harness::border_war()),
             }
             let passive = MilitaryMode::PassiveFleet;
             match preset {
-                Preset::Eroberung | Preset::Feldzug | Preset::Diplomat | Preset::Eroberer => {}
+                Preset::Eroberung
+                | Preset::Feldzug
+                | Preset::Diplomat
+                | Preset::Eroberer
+                | Preset::Verweigerer => {}
                 Preset::Grenzkrieg => {}
                 Preset::GrenzkriegAngreiferRuht => events.push(ScriptedEvent {
                     day: 0,

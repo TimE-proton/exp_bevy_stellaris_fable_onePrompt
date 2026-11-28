@@ -10,6 +10,7 @@ use sim::ai::{AiState, MilitaryMode};
 use sim::chronicle::Chronicle;
 use sim::clock::DAYS_PER_MONTH;
 use sim::command::{CommandOutcome, SimCommand};
+use sim::diplomacy::occasion::DeclineReason;
 use sim::diplomacy::sight::Ground;
 use sim::diplomacy::view::{RungState, overview, relation_view};
 use sim::diplomacy::{Deal, Diplomacy, PeaceTerms, ProposalStatus, TreatyKind, WarAim};
@@ -744,33 +745,61 @@ fn same_commands_same_course() {
     assert_eq!(run(), run());
 }
 
-#[test]
-fn ai_answers_every_proposal_in_time() {
-    let mut sim = game(9);
-    sim.run_days(100);
-    let (a, b) = neighbours(&sim);
+/// Schlägt A B einen Handelsvertrag vor, lässt die KI von B antworten und gibt den
+/// Ausgang zurück.
+fn trade_answer(sim: &mut Headless) -> (PolityId, PolityId, ProposalStatus) {
+    let (a, b) = neighbours(sim);
     applied(
-        &mut sim,
+        sim,
         a,
         SimCommand::Propose {
             to: b,
             deal: Deal::Treaty(TreatyKind::Trade),
         },
     );
-    let id = diplomacy(&sim).proposals.last().unwrap().id;
+    let id = diplomacy(sim).proposals.last().unwrap().id;
     let (_, late) = data().diplomacy.levers.answer_days;
     sim.run_days(late + 1);
-    assert!(diplomacy(&sim).proposals.iter().all(|open| open.id != id));
-    let record = diplomacy(&sim)
+    assert!(diplomacy(sim).proposals.iter().all(|open| open.id != id));
+    let record = diplomacy(sim)
         .history
         .iter()
         .find(|record| record.proposal.id == id)
         .unwrap();
+    (a, b, record.status)
+}
+
+#[test]
+fn ai_answers_every_proposal_in_time() {
+    // In der Gründerzeit lehnt die KI jede Bindung ab, nach der Regel: Das verrät nichts
+    // über ihre Haltung und steht in keinem Dossier.
+    let mut sim = game(9);
+    sim.run_days(100);
+    let (a, b, status) = trade_answer(&mut sim);
+    assert_eq!(
+        status,
+        ProposalStatus::Declined(Some(DeclineReason::Founding))
+    );
+    assert!(diplomacy(&sim).dossier(a, b).clues.is_empty());
+
+    // Danach wägt sie ab, und das Ergebnis steht im Dossier von A über B (die Antwort
+    // galt A).
+    let mut open = data().clone();
+    open.diplomacy.levers.founding_years = 0;
+    let mut sim = Headless::new(
+        open,
+        SimConfig {
+            seed: 9,
+            player: None,
+        },
+    );
+    sim.set_military_mode(None, MilitaryMode::Resting);
+    sim.run_days(100);
+    let (a, b, status) = trade_answer(&mut sim);
     assert!(matches!(
-        record.status,
+        status,
         ProposalStatus::Accepted | ProposalStatus::Declined(Some(_))
     ));
-    // Das Ergebnis steht im Dossier von A über B (die Antwort galt A).
     assert!(!diplomacy(&sim).dossier(a, b).clues.is_empty());
 }
 

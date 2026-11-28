@@ -126,6 +126,12 @@ pub struct Endgame {
     pub free_states: u32,
     pub player: PlayerFate,
     pub outcome: Option<Outcome>,
+    /// Zahl der souveränen Verbünde bei der letzten Zählung, und der Tag, seit dem sie
+    /// sich nicht geändert hat: Wie lange steht die Galaxie schon still?
+    #[serde(default)]
+    pub sovereigns: u32,
+    #[serde(default)]
+    pub sovereigns_since: u64,
 }
 
 impl Endgame {
@@ -141,7 +147,21 @@ impl Endgame {
             free_states: 0,
             player: PlayerFate::Active,
             outcome: None,
+            sovereigns: 0,
+            sovereigns_since: 0,
         }
+    }
+
+    /// Jahre, seit sich die Zahl der souveränen Verbünde zuletzt geändert hat.
+    pub fn still_years(&self, day: u64) -> u64 {
+        day.saturating_sub(self.sovereigns_since) / crate::clock::DAYS_PER_YEAR
+    }
+
+    /// Endkampf: Mehrere souveräne Verbünde stehen seit `years` Jahren unverändert
+    /// nebeneinander. Dann führt jeder Krieg zwischen zweien zu einer Entscheidung (siehe
+    /// `diplomacy::war::diktat` und die Führung der KI).
+    pub fn final_struggle(&self, day: u64, years: u64) -> bool {
+        self.outcome.is_none() && self.sovereigns >= 2 && self.still_years(day) >= years
     }
 
     /// Ist die Partie zu Ende?
@@ -171,6 +191,8 @@ impl Endgame {
             free_states: _,
             player: _,
             outcome: _,
+            sovereigns: _,
+            sovereigns_since: _,
         } = self;
         let index = planet.index();
         let own = path == Path::Own;
@@ -192,6 +214,8 @@ impl Endgame {
             free_states: _,
             player: _,
             outcome: _,
+            sovereigns: _,
+            sovereigns_since: _,
         } = self;
         let index = planet.index();
         path[index] = Path::Own;
@@ -288,6 +312,16 @@ pub fn classify(census: &Census, levers: &EndgameBalance) -> Option<Verdict> {
     })
 }
 
+/// Häupter der souveränen Verbünde einer Zählung, in ID-Reihenfolge.
+pub fn sovereign_heads(census: &Census, levers: &EndgameBalance) -> Vec<PolityId> {
+    census
+        .blocs
+        .iter()
+        .filter(|bloc| is_sovereign(bloc, census.population, levers))
+        .map(|bloc| bloc.head)
+        .collect()
+}
+
 /// Bevölkerung (Mio.) aller Welten lebender Gemeinschaften.
 pub fn total_population(galaxy: &Galaxy, polities: &Polities) -> f64 {
     galaxy
@@ -374,6 +408,15 @@ pub fn judge(
         0
     };
     let census = census(galaxy, polities, diplomacy, endgame);
+    let sovereigns = census
+        .blocs
+        .iter()
+        .filter(|bloc| is_sovereign(bloc, census.population, levers))
+        .count() as u32;
+    if sovereigns != endgame.sovereigns {
+        endgame.sovereigns = sovereigns;
+        endgame.sovereigns_since = tick / TICKS_PER_DAY;
+    }
     let verdict = classify(&census, levers)?;
     let outcome = Outcome {
         ending: verdict.ending,

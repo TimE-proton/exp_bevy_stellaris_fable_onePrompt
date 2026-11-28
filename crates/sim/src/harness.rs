@@ -1668,6 +1668,19 @@ pub fn diplomat_player() -> Vec<ScriptedEvent> {
     }]
 }
 
+/// Das Drehbuch „Verweigerer“: Die erste Gemeinschaft führt ein Spieler nach Drehbuch, der
+/// nie verhandelt ([`PlayerStyle::Holdout`]): kein Vorschlag, keine Antwort. Wirtschaft
+/// und Flotten führt die KI.
+pub fn holdout_player() -> Vec<ScriptedEvent> {
+    vec![ScriptedEvent {
+        day: 0,
+        act: ScriptedAct::Player {
+            who: PolityId(0),
+            style: PlayerStyle::Holdout,
+        },
+    }]
+}
+
 /// Das Drehbuch „Eroberer“: Die erste Gemeinschaft führt ein Spieler nach Drehbuch, der
 /// erobert ([`PlayerStyle::Conqueror`]). Er hebt vom Jahr 15 an Truppen aus, hält seine
 /// Marine auf dem Vierfachen der Startflotte und führt seine Flotten von Jahr 20 an selbst

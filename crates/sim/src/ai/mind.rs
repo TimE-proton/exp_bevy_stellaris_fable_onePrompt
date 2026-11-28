@@ -57,6 +57,9 @@ pub struct Plan {
     /// Die Verträge mit dem Ziel sind gekündigt: Die Gemeinschaft wartet die Frist ab,
     /// statt zu brechen.
     pub(in crate::ai) denounced: bool,
+    /// Ein Schlag im Endkampf: Er wartet nicht auf eine Siegaussicht.
+    #[serde(default)]
+    pub(in crate::ai) last_stand: bool,
 }
 
 /// Haltungen aller Gemeinschaften, in der Reihenfolge von `Polities::list`.
@@ -262,6 +265,12 @@ impl Minds {
         let mind = self.list.get(polity.index())?;
         let main = (0..4).max_by(|a, b| mind.weights[*a].total_cmp(&mind.weights[*b]))?;
         Some(Archetype::from_index(main))
+    }
+
+    /// Zahl der laufenden Pläne aller Gemeinschaften. Nur für Auswertungen und Prüfungen.
+    #[cfg(any(test, feature = "reveal"))]
+    pub fn plan_count(&self) -> usize {
+        self.list.iter().map(|mind| mind.plans.len()).sum()
     }
 
     /// Gewichte einer Gemeinschaft, nur für Prüfungen innerhalb der KI.
