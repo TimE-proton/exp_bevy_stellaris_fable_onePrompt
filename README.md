@@ -751,10 +751,10 @@ Die Stellschrauben stehen in `assets/data/balance.ron` unter `military`.
 
 ## Militärische Führung der KI
 
-Kriege erklärt die KI noch nicht selbst; das tun der Spieler oder ein Drehbuch. Frieden
-nimmt sie über Vorschläge an oder lehnt ihn ab (siehe „Diplomatie und verborgene
-Haltungen“). In beidem verhält sie sich
-nach einer Grundhaltung. Befehle erteilt sie nur über `crates/sim/src/ai/levers.rs`, nie
+Kriege erklärt und beendet ihre strategische Führung (siehe „Diplomatie und verborgene
+Haltungen“); die militärische Führung rüstet nach der verborgenen Haltung (nach der
+Gründerzeit), vor einem geplanten Schlag stärker, und führt Flotten und Feldzüge. Sie
+verhält sich dabei nach einer Grundhaltung. Befehle erteilt sie nur über `crates/sim/src/ai/levers.rs`, nie
 für die Gemeinschaft des Spielers und nur, wenn sich etwas ändern soll.
 
 - **Was sie weiß.** Von fremden Flotten, was die Karte zeigt: Ort, Marschrichtung, ob sie
@@ -1185,10 +1185,7 @@ eine Gemeinschaft diplomatisch tun kann, ist ein Befehl, für den Spieler wie f�
   Ein Krieg unter Nichtangriff, Verteidigung oder Union ist ein Vertragsbruch: Alle
   Verträge des Paares erlöschen, das Opfer grollt, die Kurse des Brechenden fallen.
 - **Vorschläge** bleiben `proposal_days` offen; je Paar und Art einer. Nach einer
-  Ablehnung ruht derselbe Vorschlag. Selbst trägt die KI noch keine Bindungen an
-  und bietet keinen Frieden an (`ai_openings` und `ai_peace_offers` stehen aus; das kommt
-  mit ihrer strategischen Führung); ihre Kriege enden durch Spieler, Drehbuch oder das
-  Diktat. Sie antwortet nach drei bis zehn Tagen und nennt
+  Ablehnung ruht derselbe Vorschlag. Die KI antwortet nach drei bis zehn Tagen und nennt
   einen Grund (Misstrauen, zu wenig Verflechtung, kulturelle Ferne, Stufe zu hoch, wir
   liegen vorn, Bedingungen zu hart, Eigenständigkeit).
 - **Embargo** schließt Häfen und Durchfahrt für die Frachter beider Seiten und verbietet
@@ -1200,12 +1197,13 @@ eine Gemeinschaft diplomatisch tun kann, ist ein Befehl, für den Spieler wie f�
   den Häfen jedes Verbündeten.
 - **Krieg** trägt ein Ziel (begrenzt oder Unterwerfung) und eine Bilanz aus genommener
   Bevölkerung, verlorenem Flottenwert und Kriegsmüdigkeit. Je größer der Vorsprung,
-  desto mehr darf der Sieger fordern: ab 20 Punkten Tribut und Abtretungen, ab 55 (oder
+  desto mehr darf der Sieger fordern: ab 20 Punkten Tribut und Abtretungen, ab 40 (oder
   mit der eroberten Hauptwelt) die Unterwerfung, als Angreifer nur mit diesem Ziel. Wer
   nachgibt, darf jederzeit alles anbieten. Abgetretene und eroberte Welten gelten als
-  genommen. Nach `war_max_months` (16 Jahre) endet ein Krieg von selbst: Dann diktiert
-  der Vorsprung, es sei denn, beide sind erschöpft; Kriegsmüdigkeit treibt bis dahin die
-  Annahme von Friedensvorschlägen.
+  genommen, die Welten eines Vasallen ebenso. Nach `war_max_months` (16 Jahre) oder bei
+  voller Bilanz (±100) endet ein Krieg von selbst: Dann diktiert der Vorsprung, es sei
+  denn, beide sind erschöpft; Kriegsmüdigkeit treibt bis dahin die Annahme von
+  Friedensvorschlägen. Kriege, die ein Drehbuch erklärt hat, beendet nur das Drehbuch.
 - **Schutz und Vereinigung**: Ein Schützling tritt gewollt unter eine Schutzmacht (seine
   Welten gelten als beigetreten) und zahlt einen kleinen Tribut, ein Vasall einen
   größeren. Halten Union, Verflechtung (`merge_tie`) und kulturelle Nähe
@@ -1217,7 +1215,9 @@ eine Gemeinschaft diplomatisch tun kann, ist ein Befehl, für den Spieler wie f�
 
 **Verborgene Haltungen.** Jede KI-Gemeinschaft folgt einer Mischung aus vier
 Grundhaltungen: kooperativ, opportunistisch, misstrauisch, expansionistisch. Sie beginnt
-mit einer als Schwerpunkt und treibt unter öffentlichem Druck (Verflechtung,
+mit einer als Schwerpunkt, die jede Gemeinschaft für sich aus dem Seed zieht
+(`anchor_draw`): Manche Galaxie ist von Kooperativen geprägt, manche von Expansionistischen
+und Misstrauischen. Von dort treibt sie unter öffentlichem Druck (Verflechtung,
 Gelegenheit, Bedrohung, Not) langsam davon weg; ein erlittener Vertragsbruch macht sie
 sofort misstrauischer. Eine einzige Wahlfunktion (`choice_probs`) entscheidet für die KI
 und bewertet für jeden Beobachter jede öffentliche Tat an den vier reinen Profilen: Wer
@@ -1226,6 +1226,37 @@ verschiebt sein Dossier zu der Haltung, die die Tat am besten erklärt. Die Eins
 ist ein Schluss aus Taten, nie ein Blick in die Führung; die Haltungen sind außerhalb
 der KI nicht lesbar, und der Spieler wird beurteilt wie jede KI. Fremde Flotten und
 Technik kennt niemand genau: Schätzungen sind Spannen, die mit dem Einblick schrumpfen.
+
+**Strategische Führung der KI** (`sim::ai::diplomat`). In den ersten `founding_years`
+(40) Jahren besiedeln die Gemeinschaften nur und beantworten Vorschläge. Danach wägt jede
+KI-Gemeinschaft einmal im Jahr gegenüber jeder freien anderen ab, ob sie zuschlägt,
+sich bindet oder abwartet, mit ihrem verborgenen Profil und ihrem eigenen Bild der Lage
+(eigene Zahlen genau, fremde Flotten als Schätzung, die Haltung der anderen aus ihren
+Dossiers). Die Wahl wird ein Plan für `plan_years`:
+
+- **Zuschlagen** mit einem Kriegsziel (Unterwerfung oder begrenzt). Sie rüstet
+  (`mobilize_factor`), verhängt als Verschlossene ein Embargo und erklärt nach
+  `prep_days`, wenn ihre Siegaussicht `strike_win` erreicht; in der Not (keine freie Welt
+  mehr, erschöpfte Vorkommen) wagt sie mehr (`want_boldness`) und wiegt Verträge
+  leichter. Bestehende Verträge kündigt eine Vertragstreue vorher und wartet die Frist
+  ab; die anderen brechen sie mit der Erklärung (Groll, Kurssturz, Indizien für alle
+  Beobachter). Ein Feldzug mit dem Ziel der Unterwerfung sucht die Hauptwelt des Gegners.
+- **Binden**: die nächste Vertragsstufe, sobald die vorige `rung_hold_months` gehalten
+  hat; unter Investition Anteilstausch; eine Union nur, wer die Vereinigung auch annähme;
+  hält die Union lange genug, schlägt die Stärkere die Vereinigung unter ihrer Führung
+  vor, wenn ihr die Vereinigung etwas gilt (`merge_lead_min`). Binden ohne Ziel (alle
+  Stufen gelten, und eine Vereinigung kommt nicht zustande) entfällt.
+- **Frieden** nach Bilanz, Ziel und Müdigkeit: Wer auf Unterwerfung aus ist, wartet,
+  solange er frisch ist oder vorn liegt, notfalls auf das Diktat; wer weit zurückliegt,
+  gibt nach oder bietet Frieden ohne Bedingungen an.
+- **Schutz**: Kleine suchen einmal im Jahr Schutz bei der, der sie am meisten zutrauen.
+
+Wie verschieden die Grundhaltungen handeln, zeigt `cargo sweep` (Tabelle „Verhalten je
+wahrer Grundhaltung“, mit dem Merkmal `reveal` in `crates/headless`). Zwei Spieler nach
+Drehbuch stehen als `--preset diplomat` (sucht die Vereinigung, nie Krieg) und
+`--preset eroberer` (greift vom Jahr 20 an schwache Nachbarn mit dem Ziel der
+Unterwerfung an und führt seine Flotten selbst) bereit; die KI behandelt sie wie jede
+andere Gemeinschaft.
 
 Das Lesemodell für die Oberfläche ist `sim::diplomacy::view`: `relation_view` und
 `overview` zeigen je Paar, was der Betrachter wissen darf (Stufenleiter mit Gründen,
@@ -1248,9 +1279,18 @@ Gemeinschaften zählen nicht.
 
 Jede Partie endet höchstens einmal. Mit dem Ausgang steht die Simulation still: Die Uhr
 rückt nicht mehr vor, und die Prüfsumme ändert sich nicht mehr. `cargo headless run` nennt
-Ende, Jahr und Überlebende; `cargo sweep` listet die Enden und schreibt sie in die letzten
-beiden Spalten der CSV (`ending`, `ending_year`). Die Stellschrauben stehen in
+Ende, Jahr und Überlebende; `cargo sweep` listet die Enden, die Diplomatie je Lauf
+(Verträge je Art, Kriege je Ziel, Frieden je Bedingung, Brüche, Kündigungen, Embargos,
+Vereinigungen, Schutz, Unterwerfungen, Treffer der Dossiers, souveräne Verbünde über die
+Jahre) und je wahrer Grundhaltung, und schreibt all das in die CSV (`ending`,
+`ending_year` und die Spalten ab `archetype`). Die Stellschrauben stehen in
 `assets/data/balance.ron` unter `endgame`.
+
+Welches Ende eine Partie nimmt, folgt aus der Mischung der Haltungen: Wo Kooperative den
+Ton angeben, wachsen Verbünde durch Vereinigung zusammen; wo Expansionistische und
+Misstrauische überwiegen, wiegt die Eroberung schwerer. Ohne Spieler über 32 Seeds und
+250 Jahre (`cargo sweep --seeds 0..32 --years 250`) endet jede Partie, etwa zur Hälfte
+in jedem der beiden Enden, frühestens um das Jahr 75.
 
 ## Stand
 
@@ -1261,7 +1301,7 @@ beiden Spalten der CSV (`ending`, `ending_year`). Die Stellschrauben stehen in
 | 3 | Aktienmarkt, Besitzverteilung, Zusammenhalt, Abspaltung | fertig |
 | 4 | Raumkampf mit Schiffsklassen und Modulen | fertig: Flotten und Werften, Staatshaushalt, Forschung, Gefechte der Partie in der 3D-Ansicht, militärische Führung der KI, Stilllegen von Schiffen |
 | 5 | Belagerung, Orbitalgeschütze, Boden- und Untergrundkampf | fertig: Tagesrechner, Belagerung über Befehle in fünf Phasen, Eroberung über den gemeinsamen Besitzwechsel bis zum Ende einer Gemeinschaft, Verteidigung als Anspruch des Staatshaushalts, Folgen für Produktion, Kurse, Zusammenhalt und Kriegsmüdigkeit, Belagerung und Verteidigung durch die KI; im Spiel Fenster „Belagerung“, Tafel der Verteidigung, Marken auf der Karte, Orbitansicht, Meldung vom Ende einer Gemeinschaft |
-| 6 | KI-Gemeinschaften, Diplomatie, verborgene Dispositionen, Enden | in Arbeit: Verträge, Vorschläge, Embargo, Durchfahrt, Kriegsziele und Friedensbedingungen, Schutz und Vereinigung, verborgene Haltungen mit Dossiers, Antworten der KI; offen: strategische KI, Fenster im Spiel |
+| 6 | KI-Gemeinschaften, Diplomatie, verborgene Dispositionen, Enden | in Arbeit: Verträge, Vorschläge, Embargo, Durchfahrt, Kriegsziele und Friedensbedingungen, Schutz und Vereinigung, verborgene Haltungen mit Dossiers, strategische Führung der KI, beide Enden in jeder Partie, Spieler nach Drehbuch für Sweeps; offen: Fenster im Spiel |
 | 7 | Speichern/Laden im Menü, Balance, Feinschliff, Tutorial | offen |
 
 Bereits in Meilenstein 1 enthalten, weil spätere Stufen darauf bauen: Gemeinschaften mit
