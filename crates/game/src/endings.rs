@@ -389,6 +389,54 @@ mod tests {
     }
 
     #[test]
+    fn a_subjugated_player_community_is_noticed_once_and_remembered() {
+        let (_, state) = conquest::state(conquest::LAST_WORLD);
+        let (defender, attacker) = sides();
+        let polities = state.polities.clone();
+        let mut config = state.config.clone();
+        config.player = Some(defender);
+        let mut endings = Endings::default();
+        let look = |endings: &mut Endings, config: &SimConfig| {
+            observe(
+                endings,
+                3,
+                &polities,
+                config,
+                &state.chronicle,
+                &state.clock,
+            )
+        };
+        assert!(!look(&mut endings, &config));
+        assert_eq!(endings.led(), Some(defender));
+        // Der Kern nimmt dem Spieler die Führung, die Gemeinschaft besteht weiter.
+        config.player = None;
+        assert!(look(&mut endings, &config), "die Partie soll anhalten");
+        assert_eq!(endings.messages.len(), 1);
+        let message = &endings.messages[0];
+        assert!(message.player);
+        assert_eq!(message.title, TITLE_SUBJECT);
+        assert_eq!(message.polity, defender);
+        assert!(message.text.contains(&message.name), "{message:?}");
+        // Danach keine weitere Meldung; wen er geführt hat, bleibt bekannt.
+        assert!(!look(&mut endings, &config));
+        assert_eq!(endings.messages.len(), 1);
+        assert_eq!(endings.led(), Some(defender));
+        // Eine andere Gemeinschaft zu führen, ist davon unberührt.
+        let mut other = Endings::default();
+        let mut config = state.config.clone();
+        config.player = Some(attacker);
+        observe(
+            &mut other,
+            4,
+            &polities,
+            &config,
+            &state.chronicle,
+            &state.clock,
+        );
+        assert_eq!(other.led(), Some(attacker));
+    }
+
+    #[test]
     fn the_end_text_is_the_entry_that_names_this_community_as_a_whole_word() {
         use sim::chronicle::{ChronicleEntry, ChronicleKind};
         let clock = SimClock {

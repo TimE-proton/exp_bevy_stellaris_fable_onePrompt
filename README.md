@@ -182,6 +182,13 @@ besucht der Selbsttest ab 200 Frames auch die Orbitansicht (`bild_2.png`). Ob ei
 etwas verdeckt, prüft er nicht; dafür sind die Fotos da. `--practice --selftest` prüft
 die Gefechtsübung.
 
+Spielstände kurz vor und nach beiden Enden schreibt
+`KONFLUENZ_ENDSTAENDE=/pfad cargo test -p game -- --ignored endstaende` (Seed 4 endet als
+Metamorphose, Seed 1 als Auslöschung): `vor_metamorphose.ron` und `vor_ausloeschung.ron`
+zwanzig Tage vor dem Ausgang (Beobachter; mit `--load` laden und die Zeit laufen lassen),
+`<ende>_sieger.ron` und `<ende>_teil.ron` danach mit der Überlebenden bzw. einer
+Gemeinschaft ihres Verbunds als Spieler, und `jahr60.ron` mitten in der Partie.
+
 ## Bedienung
 
 | Eingabe | Wirkung |
@@ -274,7 +281,11 @@ der Beziehung und der Spannung; rechts die gewählte:
 
 Was die Simulation ablehnen würde, ist gesperrt, und der Schwebetext nennt ihren Grund;
 ein vorgemerkter Befehl wird nicht noch einmal angeboten. Frieden gibt es nur als
-Vorschlag, dem die Gegenseite zustimmen muss.
+Vorschlag, dem die Gegenseite zustimmen muss. In der Gründerzeit (den ersten
+`founding_years` Jahren) sagt eine Zeile unter dem Eingang, dass die anderen
+Gemeinschaften noch jede Bindung ablehnen; ein Krieg im Endkampf zweier Souveräne sagt
+statt der Monate bis zum Diktat, dass es Frieden ohne Bedingungen nicht mehr gibt und
+sich nach Ablauf der Frist unterwirft, wer zurückliegt.
 
 „Analyse“ (F3) zeigt je anderer Gemeinschaft das eigene Dossier: die **vermutete Haltung**
 als vier Balken (kooperativ, opportunistisch, misstrauisch, expansionistisch) mit der
@@ -283,8 +294,32 @@ einen Hinweis, wenn ihr jüngstes Verhalten nicht mehr zur bisherigen Einschätz
 die **Indizien** (Tag, Tat, gegenüber wem, wofür sie spricht), die **geschätzte Stärke**
 von Flotte und Technik als Spanne neben den eigenen Zahlen und dem Einblick,
 die Verflechtung, „Was wir nicht wissen“ und **unser öffentliches Bild**: wie die anderen
-uns aus unseren Taten lesen. Alles dort ist ein Schluss aus öffentlichen Taten; die
-Haltung selbst zeigt das Spiel nie, auch nicht am Ende.
+uns aus unseren Taten lesen. Zu den Indizien zählt auch ein Jahr der „Zurückhaltung“ (kein
+Krieg, kein Antrag); was eine öffentliche Regel vorschreibt, zählt nicht. Alles dort ist
+ein Schluss aus öffentlichen Taten; die Haltung selbst zeigt das Spiel nie, auch nicht am
+Ende.
+
+### Endspiel und Endbild
+
+Oben in der Liste der Gemeinschaften steht die **Endspiel-Leiste**: wie viele souveräne
+Verbünde es noch gibt (je einer als Punkt in seiner Farbe), wie lange ihre Zahl schon
+stillsteht und ob der Endkampf gilt, der führende Verbund mit seinem Anteil an allen
+Menschen und der Tendenz (Metamorphose oder Auslöschung, bliebe er allein), ein Balken aus
+den Menschen, die ihm beitraten (grün) und die genommen wurden (rot), und die Gefahr des
+Zusammenbruchs (Bevölkerung gegen ihren Höchststand). Ihr Schwebetext erklärt beide Enden.
+Die Zahlen stammen aus derselben Zählung, über die der Kern entscheidet.
+
+Ist die Partie entschieden, steht die Simulation still, die Zeitsteuerung der Kopfleiste
+weicht dem Wort „ENDE“, und das **Endbild** deckt den ganzen Schirm: Metamorphose in
+hellem Türkis mit den Farben aller Gemeinschaften, die in Ringen zusammenlaufen,
+Auslöschung in Glutrot mit Asche und einer einzelnen Glut in der Farbe der Überlebenden.
+Es nennt die Überlebende, Tag und Jahr, beigetretene und genommene Menschen, warum es
+dieses Ende ist, was aus der eigenen Gemeinschaft wurde (Siegerin, Teil des Verbunds,
+vorher aufgegangen, unterstellt oder beendet, oder Beobachter) und wie viele
+Gemeinschaften noch bestehen. „Weiter ansehen“ gibt die stillstehende Galaxie frei, mit
+Karte, Fenstern und Chronik; „Endbild zeigen“ in der Leiste holt es zurück. „Hauptmenü“
+beendet die Partie. Das Endbild erscheint je geladener Partie einmal von selbst, auch
+beim Laden eines entschiedenen Spielstands; Befehle nimmt das Spiel danach nicht mehr an.
 
 ### Staat und Haushalt
 
@@ -491,8 +526,10 @@ Die Auflösung der Textur reicht dort nicht mehr für feine Einzelheiten.
 in einer anderen auf, meldet es das Fenster „Eine Gemeinschaft endet“ mit dem Eintrag
 der Chronik. Die Karte zeigt ihre Welten in der Farbe der neuen Besitzer, die Liste der
 Gemeinschaften führt sie durchgestrichen als „beendet“. Trifft es die eigene
-Gemeinschaft, hält die Partie an, und „Die eigene Gemeinschaft hat geendet“ sagt, was
-geschah. Mit „Als Beobachter weiter“ läuft die Partie als Beobachterpartie weiter:
+Gemeinschaft, hält die Partie an, und „Die eigene Gemeinschaft hat geendet“ (oder „… ist
+aufgegangen“ nach einer Vereinigung) sagt, was geschah; wird sie einer anderen
+unterstellt, heißt das Fenster „Die eigene Gemeinschaft ist nicht mehr frei“. Mit „Als
+Beobachter weiter“ läuft die Partie als Beobachterpartie weiter, bis sie entschieden ist:
 Karte, Fenster und Chronik bleiben offen, Befehle sind gesperrt, und die Kopfleiste
 nennt den Grund.
 
@@ -1365,7 +1402,7 @@ Partien.
 | 3 | Aktienmarkt, Besitzverteilung, Zusammenhalt, Abspaltung | fertig |
 | 4 | Raumkampf mit Schiffsklassen und Modulen | fertig: Flotten und Werften, Staatshaushalt, Forschung, Gefechte der Partie in der 3D-Ansicht, militärische Führung der KI, Stilllegen von Schiffen |
 | 5 | Belagerung, Orbitalgeschütze, Boden- und Untergrundkampf | fertig: Tagesrechner, Belagerung über Befehle in fünf Phasen, Eroberung über den gemeinsamen Besitzwechsel bis zum Ende einer Gemeinschaft, Verteidigung als Anspruch des Staatshaushalts, Folgen für Produktion, Kurse, Zusammenhalt und Kriegsmüdigkeit, Belagerung und Verteidigung durch die KI; im Spiel Fenster „Belagerung“, Tafel der Verteidigung, Marken auf der Karte, Orbitansicht, Meldung vom Ende einer Gemeinschaft |
-| 6 | KI-Gemeinschaften, Diplomatie, verborgene Dispositionen, Enden | in Arbeit: Verträge, Vorschläge, Embargo, Durchfahrt, Kriegsziele und Friedensbedingungen, Schutz und Vereinigung, verborgene Haltungen mit Dossiers, strategische Führung der KI, beide Enden in jeder Partie, Spieler nach Drehbuch für Sweeps; offen: Fenster im Spiel |
+| 6 | KI-Gemeinschaften, Diplomatie, verborgene Dispositionen, Enden | in Arbeit: Verträge, Vorschläge, Embargo, Durchfahrt, Kriegsziele und Friedensbedingungen, Schutz und Vereinigung, verborgene Haltungen mit Dossiers, strategische Führung der KI, beide Enden in jeder Partie, Spieler nach Drehbuch für Sweeps; im Spiel Fenster „Diplomatie“ und „Analyse“, Endspiel-Leiste, Endbild für beide Enden |
 | 7 | Speichern/Laden im Menü, Balance, Feinschliff, Tutorial | offen |
 
 Bereits in Meilenstein 1 enthalten, weil spätere Stufen darauf bauen: Gemeinschaften mit

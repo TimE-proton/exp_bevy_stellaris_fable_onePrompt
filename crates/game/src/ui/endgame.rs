@@ -237,7 +237,7 @@ pub fn bar(ui: &mut egui::Ui, sim: &SimRefs, end: &mut EndUi) {
     });
     header.response.on_hover_text(ENDINGS_HINT);
     if let Some(outcome) = &sim.endgame.outcome {
-        ui.label(detail(survivor_line(sim, outcome)).color(MUTED));
+        ui.add(egui::Label::new(detail(survivor_line(sim, outcome)).color(MUTED)).wrap());
         if ui
             .small_button(RichText::new(SHOW_END).color(ending_color(outcome.ending)))
             .on_hover_text("Zeigt noch einmal, wie die Partie endete.")
@@ -259,6 +259,15 @@ pub fn bar(ui: &mut egui::Ui, sim: &SimRefs, end: &mut EndUi) {
             "Freie Verbünde mit einem Mindestanteil der Bevölkerung. Bleibt einer allein, \
              endet die Partie.",
         );
+        // Je Souverän ein Punkt in seiner Farbe.
+        for head in &gauge.sovereigns {
+            let polity = sim.polities.get(*head);
+            let (rect, response) =
+                ui.allocate_exact_size(egui::vec2(9.0, 9.0), egui::Sense::hover());
+            ui.painter()
+                .circle_filled(rect.center(), 4.0, color32(polity.color));
+            response.on_hover_text(&polity.name);
+        }
         if gauge.final_struggle() {
             ui.label(RichText::new("· Endkampf").color(EXTINCTION_COLOR).strong())
                 .on_hover_text(
@@ -290,7 +299,7 @@ pub fn bar(ui: &mut egui::Ui, sim: &SimRefs, end: &mut EndUi) {
             ui.label(detail(format!("({})", percent(share as f32))).color(MUTED));
             if let Some(tendency) = gauge.tendency() {
                 ui.label(
-                    detail(format!("→ {}", tendency.label()))
+                    detail(format!("· Tendenz {}", tendency.label()))
                         .color(ending_color(tendency))
                         .strong(),
                 )
@@ -322,18 +331,21 @@ pub fn bar(ui: &mut egui::Ui, sim: &SimRefs, end: &mut EndUi) {
     };
     let below = if gauge.months_below > 0 {
         format!(
-            ", seit {} von {} Monaten unter der Schwelle",
+            ", {} von {} Monaten unter der Schwelle",
             gauge.months_below, gauge.collapse_months
         )
     } else {
         String::new()
     };
-    ui.label(
-        detail(format!(
-            "Zusammenbruch: {risk_text} · Bevölkerung {} des Höchststands{below}",
-            percent(gauge.of_peak() as f32)
-        ))
-        .color(risk_color),
+    ui.add(
+        egui::Label::new(
+            detail(format!(
+                "Zusammenbruch {risk_text} · {} des Höchststands{below}",
+                percent(gauge.of_peak() as f32)
+            ))
+            .color(risk_color),
+        )
+        .wrap(),
     )
     .on_hover_text(format!(
         "Fällt die Bevölkerung aller unter {} ihres Höchststands und bleibt {} Monate in \
@@ -425,8 +437,7 @@ pub fn player_line(sim: &SimRefs, outcome: &Outcome, led: Option<PolityId>) -> S
                          Zustimmung als durch Gewalt."
                     ),
                     Ending::Extinction => format!(
-                        "Ihre Gemeinschaft {name} hat überdauert, als einzige. Was sie nahm, \
-                         hat aufgehört, für sich zu sein."
+                        "Ihre Gemeinschaft {name} hat als einzige überdauert, durch Gewalt."
                     ),
                 }
             } else if !sim.polities.get(me).alive {
@@ -445,11 +456,29 @@ pub fn player_line(sim: &SimRefs, outcome: &Outcome, led: Option<PolityId>) -> S
     }
 }
 
-/// Wie viele Gemeinschaften die Partie hatte und wie viele noch bestehen.
-fn tally_line(sim: &SimRefs) -> String {
+/// Wie viele Gemeinschaften die Partie hatte, wie viele noch bestehen und wie viele davon
+/// im Verbund der Überlebenden.
+pub fn tally_line(sim: &SimRefs, outcome: &Outcome) -> String {
     let all = sim.polities.list.len();
     let alive = sim.polities.alive().count();
-    format!("{alive} von {all} Gemeinschaften bestehen noch; die übrigen haben geendet.")
+    let ended = all - alive;
+    let ended = match ended {
+        0 => "keine hat geendet".to_string(),
+        1 => "eine hat geendet".to_string(),
+        n => format!("{n} haben geendet"),
+    };
+    let Some(survivor) = outcome.survivor else {
+        return format!("Von {all} Gemeinschaften bestehen {alive} ohne Macht fort, {ended}.");
+    };
+    let within = sim
+        .polities
+        .alive()
+        .filter(|polity| polity.id != survivor && sim.diplomacy.head(polity.id) == survivor)
+        .count();
+    format!(
+        "Von {all} Gemeinschaften bestehen {alive}, {within} davon im Verbund von {}; {ended}.",
+        sim.polities.get(survivor).name
+    )
 }
 
 /// Das Endbild über dem ganzen Schirm. Zeichnet nichts, solange es geschlossen ist.
@@ -552,7 +581,7 @@ pub fn end_screen(
                     ui.add_space(if compact { 10.0 } else { 18.0 });
                     text(ui, player_line(sim, &outcome, led), color);
                     ui.add_space(4.0);
-                    text(ui, tally_line(sim), Color32::from_gray(160));
+                    text(ui, tally_line(sim, &outcome), Color32::from_gray(160));
                     ui.add_space(if compact { 16.0 } else { 30.0 });
                     ui.horizontal(|ui| {
                         let button = |label: &str| {
@@ -603,7 +632,7 @@ fn backdrop(painter: &egui::Painter, rect: egui::Rect, sim: &SimRefs, outcome: &
         .map(|id| color32(sim.polities.get(id).color));
     match outcome.ending {
         Ending::Metamorphosis => {
-            painter.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(8, 22, 30, 238));
+            painter.rect_filled(rect, 0.0, Color32::from_rgb(6, 16, 24));
             // Ein weiches Licht in der Mitte, aus vielen durchscheinenden Scheiben.
             let glow = survivor.unwrap_or(METAMORPHOSIS_COLOR);
             for step in (1..=24).rev() {
@@ -631,13 +660,13 @@ fn backdrop(painter: &egui::Painter, rect: egui::Rect, sim: &SimRefs, outcome: &
             }
         }
         Ending::Extinction => {
-            painter.rect_filled(rect, 0.0, Color32::from_rgba_unmultiplied(14, 6, 6, 242));
+            painter.rect_filled(rect, 0.0, Color32::from_rgb(12, 6, 6));
             for step in (1..=20).rev() {
                 let share = step as f32 / 20.0;
                 painter.circle_filled(
                     center,
                     radius * 0.5 * share,
-                    EXTINCTION_COLOR.gamma_multiply(0.012 * (1.0 - share)),
+                    EXTINCTION_COLOR.gamma_multiply(0.02 * (1.0 - share)),
                 );
             }
             // Erloschene Gemeinschaften: graue Punkte, nach einem festen Muster verstreut.
@@ -658,10 +687,14 @@ fn backdrop(painter: &egui::Painter, rect: egui::Rect, sim: &SimRefs, outcome: &
                     painter.circle_filled(at, 1.2 + 1.6 * next(), ash.gamma_multiply(0.5));
                 }
             }
+            // Die Überlebende: eine einzelne Glut über allem, in ihrer Farbe.
             if let Some(color) = survivor {
-                let at = egui::pos2(center.x, rect.top() + rect.height() * 0.08);
-                painter.circle_filled(at, 9.0, color.gamma_multiply(0.25));
-                painter.circle_filled(at, 4.0, color);
+                // Unter dem Text, wo der Schirm leer ist.
+                let at = egui::pos2(center.x, rect.top() + rect.height() * 0.8);
+                for step in (1..=8).rev() {
+                    painter.circle_filled(at, 4.0 + 3.0 * step as f32, color.gamma_multiply(0.05));
+                }
+                painter.circle_filled(at, 5.0, color);
             }
         }
     }
@@ -909,7 +942,7 @@ mod tests {
             assert!(
                 game.labels()
                     .iter()
-                    .any(|(text, _)| text.starts_with("Zusammenbruch: gering"))
+                    .any(|(text, _)| text.starts_with("Zusammenbruch gering"))
             );
         }
     }

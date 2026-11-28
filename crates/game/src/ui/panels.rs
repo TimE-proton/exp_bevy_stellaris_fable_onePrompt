@@ -252,7 +252,8 @@ pub fn in_game(
     egui::Panel::right("gemeinschaften")
         .resizable(true)
         .default_size(290.0)
-        .size_range(220.0..=420.0)
+        // Breit genug für lange Namen neben dem Stand der Beziehung („untersteht“).
+        .size_range(220.0..=460.0)
         .show(root, |ui| polities_panel(ui, sim, &mut state.end, actions));
 
     let ctx = root.ctx().clone();
