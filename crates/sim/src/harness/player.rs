@@ -18,9 +18,10 @@
 
 use super::Headless;
 use crate::ai::AiState;
-use crate::ai::diplomat::{may_propose, next_rung, swap_deal};
+use crate::ai::diplomat::{may_propose, swap_deal};
 use crate::clock::{DAYS_PER_YEAR, TICKS_PER_DAY};
 use crate::command::SimCommand;
+use crate::diplomacy::rules::next_rung;
 use crate::diplomacy::sight::Ground;
 use crate::diplomacy::{Deal, PeaceTerms, TreatyKind, WarAim, proposals, war};
 use crate::ids::PolityId;

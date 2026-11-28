@@ -6,9 +6,11 @@
 //! Haltung der anderen aus ihren Dossiers. Sie fragt nie, ob die andere Seite ein Mensch
 //! ist.
 //!
-//! - Antworten: auf jeden Vorschlag `answer_days` Tage nach Eingang, von Anfang an.
-//! - Gründerzeit: In den ersten `founding_years` Jahren besiedelt die Gemeinschaft nur;
-//!   danach führt sie ihre Beziehungen selbst.
+//! - Antworten: auf jeden Vorschlag `answer_days` Tage nach Eingang, von Anfang an; was
+//!   die öffentlichen Regeln vorschreiben (`diplomacy::rules`), lehnt sie ohne Abwägung ab.
+//! - Gründerzeit: In den ersten `founding_years` Jahren besiedelt die Gemeinschaft nur:
+//!   Sie trägt keine Bindungen an und geht keine ein, mit niemandem; Frieden schließt sie.
+//!   Danach führt sie ihre Beziehungen selbst.
 //! - Eröffnung: Einmal im Jahr wägt sie gegenüber jeder freien Gemeinschaft Zuschlagen,
 //!   Binden und Abwarten ab (Monat (7i + 3j) mod 12). Die Wahl wird ein Plan, der
 //!   `plan_years` gilt.
@@ -35,11 +37,12 @@ use crate::clock::{DAYS_PER_YEAR, TICKS_PER_DAY};
 use crate::command::{CommandQueue, CommandSource, SimCommand};
 use crate::data::{ArchetypeDef, GameData};
 use crate::diplomacy::occasion::{
-    ACCEPT, Answering, BIND, Occasion, STRIKE, SUBJUGATE, u_accept, win_chance,
+    ACCEPT, Answering, BIND, Occasion, STRIKE, SUBJUGATE, strike_ready, u_accept, win_chance,
 };
+use crate::diplomacy::rules;
 use crate::diplomacy::sight::{Ground, Perspective};
 use crate::diplomacy::{
-    Deal, Diplomacy, PeaceTerms, TreatyKind, WarAim, choice_probs, proposals, treaties, war,
+    Deal, Diplomacy, PeaceTerms, TreatyKind, WarAim, choice_probs, proposals, war,
 };
 use crate::ids::{IssuerId, PolityId};
 use crate::rng::{Domain, Rng};
@@ -69,23 +72,7 @@ fn led_by_ai(config: &SimConfig, ai: &AiState, ground: &Ground, polity: PolityId
         && ground.diplomacy.is_free(polity)
 }
 
-/// Kann `from` diesen Vorschlag jetzt machen (nichts Gleiches offen, keine Sperre)?
-pub(crate) fn may_propose(
-    diplomacy: &Diplomacy,
-    from: PolityId,
-    to: PolityId,
-    deal: &Deal,
-    day: u64,
-) -> bool {
-    let code = deal.code();
-    !diplomacy
-        .proposals_between(from, to)
-        .any(|open| open.deal.code() == code)
-        && diplomacy
-            .blocked
-            .get(&(from, to, code))
-            .is_none_or(|until| *until <= day)
-}
+pub(crate) use crate::diplomacy::rules::may_propose;
 
 /// Täglich: Antworten auf Vorschläge an KI-geführte Gemeinschaften, sobald ihre Frist
 /// gekommen ist.
@@ -107,16 +94,17 @@ pub fn answer_proposals(
         if ground.day < proposal.made_day + delay {
             continue;
         }
-        // Zu schneller Aufstieg, oder ein Vertrag mit dem, gegen den sie zuschlagen will.
+        // Was die öffentlichen Regeln vorschreiben (Gründerzeit, unreife Stufe, Frieden
+        // ohne die Unterwerfung, um die sie kämpft), und ein Vertrag mit dem, gegen den
+        // sie zuschlagen will.
         let striking = ai
             .minds
             .plan(me, proposal.from)
             .is_some_and(|plan| matches!(plan.kind, PlanKind::Strike(_)));
-        let hasty = matches!(proposal.deal, Deal::Treaty(kind)
-            if striking || !rung_ripe(ground, me, proposal.from, kind));
-        let accept = if hasty
-            || matches!(proposal.deal, Deal::Peace(_))
-                && (ai.mode(me) != MilitaryMode::Active || pressing(ground, me, proposal))
+        let by_rule = rules::declined_by_rule(ground, me, proposal).is_some();
+        let accept = if by_rule
+            || matches!(proposal.deal, Deal::Treaty(_)) && striking
+            || matches!(proposal.deal, Deal::Peace(_)) && ai.mode(me) != MilitaryMode::Active
         {
             false
         } else {
@@ -138,62 +126,8 @@ pub fn answer_proposals(
     }
 }
 
-/// Führt `me` einen Krieg um die Unterwerfung des Absenders und ist noch nicht müde und
-/// hat die halbe Frist nicht verbraucht, oder liegt sie vorn? Dann nimmt sie keinen
-/// Frieden an, der ihr die Unterwerfung nicht bringt.
-fn pressing(ground: &Ground, me: PolityId, proposal: &crate::diplomacy::Proposal) -> bool {
-    let levers = &ground.data.diplomacy.levers;
-    let Deal::Peace(terms) = &proposal.deal else {
-        return false;
-    };
-    let Some(known) = ground.diplomacy.war_between(me, proposal.from) else {
-        return false;
-    };
-    let lead = war::lead_of(ground.diplomacy, ground.finance, levers, me, proposal.from);
-    let fresh = war::weariness(ground.finance, me) < 50.0
-        && war::months(known, ground.day * TICKS_PER_DAY) < levers.war_max_months / 2;
-    // Wer vorn liegt, wartet notfalls auf das Diktat.
-    known.attacker == me
-        && known.aim == WarAim::Subjugation
-        && !(terms.subjugate && terms.yielder == Some(proposal.from))
-        && (fresh || lead >= levers.terms_tribute)
-}
-
-/// Ist diese Stufe reif? Ihre Voraussetzungen haben lange genug gehalten
-/// (`rung_hold_months`), und eine Union verlangt kulturelle Nähe (`Diplomacy::merge_affinity_needed`). Die
-/// KI steigt nicht schneller, als Vertrauen wächst, und nimmt keinen schnelleren Aufstieg
-/// an.
-pub(crate) fn rung_ripe(ground: &Ground, a: PolityId, b: PolityId, kind: TreatyKind) -> bool {
-    let levers = &ground.data.diplomacy.levers;
-    // Eine Union nur mit kulturell Nahen: Sie soll in die Vereinigung führen können.
-    if kind == TreatyKind::Union
-        && ground.diplomacy.affinity(a, b) < ground.diplomacy.merge_affinity_needed(levers, a, b)
-    {
-        return false;
-    }
-    let hold = u64::from(levers.rung_hold_months) * 30;
-    let Some(relation) = ground.diplomacy.relation(a, b) else {
-        return true;
-    };
-    kind.requires().iter().all(|need| {
-        relation
-            .treaty(*need)
-            .is_some_and(|treaty| ground.day >= treaty.since_day + hold)
-    })
-}
-
-/// Nächste Vertragsstufe, die die beiden schließen könnten.
-pub(crate) fn next_rung(ground: &Ground, a: PolityId, b: PolityId) -> Option<TreatyKind> {
-    TreatyKind::ALL.into_iter().find(|kind| {
-        treaties::check_treaty(ground.diplomacy, ground.polities, a, b, *kind).is_ok()
-            && rung_ripe(ground, a, b, *kind)
-    })
-}
-
-/// Ist die Gründerzeit vorbei?
-pub fn strategy_open(data: &GameData, day: u64) -> bool {
-    day >= data.diplomacy.levers.founding_years * DAYS_PER_YEAR
-}
+pub(crate) use crate::diplomacy::rules::next_rung;
+pub use crate::diplomacy::rules::strategy_open;
 
 /// Ein Befehl der KI.
 fn push(queue: &mut CommandQueue, me: PolityId, command: SimCommand) {
@@ -510,8 +444,7 @@ fn pursue_strike(
         return;
     }
     let picture = ground.picture(Perspective::Own, me, other);
-    let needed = levers.strike_win * (1.0 - levers.want_boldness * picture.want);
-    if win_chance(&picture, profile, levers) < needed {
+    if !strike_ready(&picture, profile, levers) {
         return;
     }
     push(

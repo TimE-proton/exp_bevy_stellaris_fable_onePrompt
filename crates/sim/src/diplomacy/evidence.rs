@@ -30,6 +30,8 @@ pub enum ActKind {
     Answer,
     /// Rüstung im Verhältnis zur Bedrohung (stetig).
     Arming,
+    /// Ein Jahr ohne Kriegserklärung und ohne Annäherung (Eröffnung: Abwarten).
+    Restraint,
 }
 
 impl ActKind {
@@ -40,6 +42,7 @@ impl ActKind {
             ActKind::Aim => "Kriegsziel",
             ActKind::Answer => "Antwort",
             ActKind::Arming => "Rüstung",
+            ActKind::Restraint => "Zurückhaltung",
         }
     }
 
@@ -47,7 +50,7 @@ impl ActKind {
     pub fn weight(self, levers: &DiplomacyLevers) -> f32 {
         let weights = &levers.clue_weight;
         match self {
-            ActKind::Strike | ActKind::Bind => weights.opening,
+            ActKind::Strike | ActKind::Bind | ActKind::Restraint => weights.opening,
             ActKind::Aim => weights.terms,
             ActKind::Answer => weights.answer,
             ActKind::Arming => weights.continuous,
@@ -151,9 +154,11 @@ impl Dossier {
         if k <= 0.0 || profiles.len() < 4 {
             return;
         }
+        // Bewertet wird mit den weicheren Hebeln der Beobachter.
+        let seen = levers.for_observers();
         let mut ll = [0.0f32; 4];
         for (slot, profile) in ll.iter_mut().zip(profiles) {
-            *slot = log_likelihood(profile, &act.occasion, act.observed, levers);
+            *slot = log_likelihood(profile, &act.occasion, act.observed, &seen);
         }
         let top = ll.iter().copied().fold(f32::NEG_INFINITY, f32::max);
         if !top.is_finite() {
@@ -222,6 +227,95 @@ impl Dossier {
     }
 }
 
+/// Monatlich: Zurückhaltung als Tat. Zu ihrem Monat im Jahr (dem Monat, in dem auch die
+/// KI ihre Eröffnung gegenüber der anderen wählt: (7i + 3j) mod 12) hat sich jede freie
+/// Gemeinschaft `i` gegenüber jeder freien `j` zurückgehalten, wenn sie ihr seit einem Jahr
+/// weder den Krieg erklärt noch etwas anderes als Frieden vorgeschlagen hat. Nicht in der
+/// Gründerzeit, nicht im Krieg (wer Krieg führt, eröffnet keinen zweiten). Was die Lage
+/// verwehrt, rechnet die Gelegenheit [`Occasion::Restraint`] dem Abwarten zu. Gilt für
+/// jede Gemeinschaft gleich, ob die KI sie führt oder ein Mensch.
+pub fn restraint_acts(ground: &super::sight::Ground) -> Vec<Act> {
+    let day = ground.day;
+    // Im ersten Jahr nach der Gründerzeit gibt es noch kein Jahr, in dem man sich hätte
+    // zurückhalten können.
+    let founding = ground.data.diplomacy.levers.founding_years * crate::clock::DAYS_PER_YEAR;
+    if day < founding + crate::clock::DAYS_PER_YEAR {
+        return Vec::new();
+    }
+    let month = (day / crate::clock::DAYS_PER_MONTH) % 12;
+    let free: Vec<PolityId> = ground
+        .polities
+        .alive()
+        .map(|polity| polity.id)
+        .filter(|id| ground.diplomacy.is_free(*id))
+        .collect();
+    let mut acts = Vec::new();
+    for actor in free.iter().copied() {
+        if ground.diplomacy.is_at_war(actor) {
+            continue;
+        }
+        for other in free.iter().copied().filter(|other| *other != actor) {
+            if (7 * actor.index() as u64 + 3 * other.index() as u64) % 12 != month {
+                continue;
+            }
+            let recent = ground
+                .diplomacy
+                .last_approach
+                .get(&(actor, other))
+                .is_some_and(|last| day < last + crate::clock::DAYS_PER_YEAR);
+            if recent {
+                continue;
+            }
+            let picture = ground.picture(super::sight::Perspective::Public, actor, other);
+            // Eine Stufe, die `actor` jetzt antragen könnte (reif und nach einer Ablehnung
+            // nicht gesperrt).
+            let rung = super::rules::next_rung(ground, actor, other).filter(|kind| {
+                super::rules::may_propose(
+                    ground.diplomacy,
+                    actor,
+                    other,
+                    &super::Deal::Treaty(*kind),
+                    day,
+                )
+            });
+            acts.push(Act {
+                day,
+                actor,
+                toward: other,
+                kind: ActKind::Restraint,
+                occasion: Occasion::Restraint { picture, rung },
+                observed: Observed::Option(super::occasion::WAIT),
+                audience: Audience::Public,
+                source: format!(
+                    "hält sich gegenüber {} zurück",
+                    ground.polities.get(other).name
+                ),
+            });
+        }
+    }
+    acts
+}
+
+/// Die vier Annahmen der Beobachter: Jede Gemeinschaft beginnt mit einer der vier
+/// Grundhaltungen als Schwerpunkt (`anchor_main`, die übrigen je `anchor_rest`), so steht
+/// es in `diplomacy.ron`. Beobachter messen Taten an diesen Mischungen, nicht an den reinen
+/// Profilen: Welche Grundhaltung eine Gemeinschaft wirklich trägt, wissen sie nicht.
+pub fn anchored_profiles(data: &crate::data::GameData) -> Vec<ArchetypeDef> {
+    let levers = &data.diplomacy.levers;
+    let archetypes = &data.diplomacy.archetypes;
+    (0..archetypes.len())
+        .map(|main| {
+            let mut weights = vec![levers.anchor_rest.max(0.0); archetypes.len()];
+            weights[main] = levers.anchor_main.max(0.0);
+            let sum: f32 = weights.iter().sum();
+            if sum > 0.0 {
+                weights.iter_mut().for_each(|weight| *weight /= sum);
+            }
+            ArchetypeDef::blend(archetypes, &weights)
+        })
+        .collect()
+}
+
 /// Stellt eine Tat zur Bewertung ein. Bewertet wird am nächsten Tagesbeginn.
 pub fn log_act(diplomacy: &mut super::Diplomacy, act: Act) {
     diplomacy.pending_acts.push(act);
@@ -236,7 +330,8 @@ pub fn score_pending(
     polities: &crate::polity::Polities,
     data: &crate::data::GameData,
 ) {
-    let (profiles, levers) = (&data.diplomacy.archetypes, &data.diplomacy.levers);
+    let profiles = &anchored_profiles(data);
+    let levers = &data.diplomacy.levers;
     let acts = std::mem::take(&mut diplomacy.pending_acts);
     for act in acts {
         for observer in polities.alive().map(|polity| polity.id) {

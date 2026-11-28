@@ -38,6 +38,7 @@ pub mod evidence;
 pub mod occasion;
 pub mod proposals;
 pub mod relations;
+pub mod rules;
 pub mod sight;
 pub mod survey;
 pub mod treaties;
@@ -132,6 +133,11 @@ pub struct Diplomacy {
     /// Nur der erste Antrag eines Jahres zählt als Indiz.
     #[serde(default)]
     pub bind_year: BTreeMap<(PolityId, PolityId), u64>,
+    /// Tag, an dem eine Gemeinschaft einer anderen zuletzt den Krieg erklärt oder etwas
+    /// anderes als Frieden vorgeschlagen hat: Wer ein Jahr lang nichts davon tat, hält
+    /// sich zurück ([`evidence::restraint_acts`]).
+    #[serde(default)]
+    pub last_approach: BTreeMap<(PolityId, PolityId), u64>,
     /// Zählwerk über die ganze Partie, für Berichte und Sweeps.
     #[serde(default)]
     pub tally: DiplomacyTally,
@@ -687,6 +693,9 @@ pub fn forget_polity(diplomacy: &mut Diplomacy, polity: PolityId) {
         .pending_acts
         .retain(|act| !involved(act.actor, act.toward));
     diplomacy.bind_year.retain(|(a, b), _| !involved(*a, *b));
+    diplomacy
+        .last_approach
+        .retain(|(a, b), _| !involved(*a, *b));
 }
 
 /// Eine Gemeinschaft untersteht fortan einem Oberhaupt: Ihre eigenen Verträge,
@@ -862,6 +871,7 @@ fn daily_diplomacy(
 #[allow(clippy::too_many_arguments)]
 fn monthly_survey(
     data: Res<GameData>,
+    config: Res<crate::state::SimConfig>,
     clock: Res<crate::clock::SimClock>,
     galaxy: Res<crate::galaxy::Galaxy>,
     polities: Res<Polities>,
@@ -883,6 +893,20 @@ fn monthly_survey(
         research: &research,
     };
     survey::survey(&inputs, &mut diplomacy, &economy, clock.day());
+    let restraint = evidence::restraint_acts(&sight::Ground {
+        data: &data,
+        galaxy: &galaxy,
+        polities: &polities,
+        diplomacy: &diplomacy,
+        fleets: &fleets,
+        research: &research,
+        finance: &finance,
+        seed: config.seed,
+        day: clock.day(),
+    });
+    for act in restraint {
+        evidence::log_act(&mut diplomacy, act);
+    }
     survey::pay_tributes(
         &data,
         &polities,

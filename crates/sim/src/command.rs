@@ -1046,6 +1046,7 @@ fn declare(
         finance::shares::shock_polity(&mut ctx.finance, &ctx.galaxy, &ctx.logistics, side, factor);
     }
     let whom = ctx.polities.get(target).name.clone();
+    ctx.diplomacy.last_approach.insert((polity, target), day);
     log_act(
         &mut ctx.diplomacy,
         Act {
@@ -1103,6 +1104,9 @@ fn propose(
     )?;
     let year = day / crate::clock::DAYS_PER_YEAR;
     let whom = ctx.polities.get(to).name.clone();
+    if !matches!(deal, Deal::Peace(_)) {
+        ctx.diplomacy.last_approach.insert((polity, to), day);
+    }
     if let Deal::Treaty(kind) = deal
         && ctx.diplomacy.bind_year.get(&(polity, to)) != Some(&year)
     {
@@ -1151,6 +1155,10 @@ fn answer(ctx: &mut CommandContext, polity: PolityId, id: u32, accept: bool) -> 
         .ground()
         .picture(Perspective::Public, polity, proposal.from);
     let answering = proposals::answering(&ctx.galaxy, &proposal.deal, polity, &ctx.data);
+    // Schreibt eine öffentliche Regel die Ablehnung vor, verrät sie nichts über die
+    // Haltung; der Anteilstausch ist Alltag unter Partnern und ebenso kein Indiz.
+    let by_rule = diplomacy::rules::declined_by_rule(&ctx.ground(), polity, &proposal);
+    let telling = !matches!(proposal.deal, Deal::Swap { .. });
     let sender = ctx.polities.get(proposal.from).name.clone();
     let label = proposal.deal.label(&ctx.polities);
     let occasion = Occasion::Answer(answering, picture);
@@ -1172,7 +1180,9 @@ fn answer(ctx: &mut CommandContext, polity: PolityId, id: u32, accept: bool) -> 
             ctx.ai.minds.jolt(victor, crate::ai::mind::Jolt::Subjugated);
         }
         // Wer eben aufgegangen ist, hinterlässt keine Tat mehr.
-        if ctx.polities.list[polity.index()].alive && ctx.polities.list[proposal.from.index()].alive
+        if telling
+            && ctx.polities.list[polity.index()].alive
+            && ctx.polities.list[proposal.from.index()].alive
         {
             log_act(
                 &mut ctx.diplomacy,
@@ -1191,20 +1201,23 @@ fn answer(ctx: &mut CommandContext, polity: PolityId, id: u32, accept: bool) -> 
         proposals::record(&mut ctx.diplomacy, proposal, ProposalStatus::Accepted, day);
     } else {
         let uniform = crate::data::ArchetypeDef::blend(&ctx.data.diplomacy.archetypes, &[0.25; 4]);
-        let reason = decline_reason(answering, &picture, &uniform, &levers);
-        log_act(
-            &mut ctx.diplomacy,
-            Act {
-                day,
-                actor: polity,
-                toward: proposal.from,
-                kind: ActKind::Answer,
-                occasion,
-                observed: Observed::Option(DECLINE),
-                audience: Audience::Counterpart,
-                source: format!("lehnt ab: {label} ({})", reason.label()),
-            },
-        );
+        let reason =
+            by_rule.unwrap_or_else(|| decline_reason(answering, &picture, &uniform, &levers));
+        if telling && by_rule.is_none() {
+            log_act(
+                &mut ctx.diplomacy,
+                Act {
+                    day,
+                    actor: polity,
+                    toward: proposal.from,
+                    kind: ActKind::Answer,
+                    occasion,
+                    observed: Observed::Option(DECLINE),
+                    audience: Audience::Counterpart,
+                    source: format!("lehnt ab: {label} ({})", reason.label()),
+                },
+            );
+        }
         if matches!(
             proposal.deal,
             Deal::Peace(_) | Deal::Merge { .. } | Deal::Protectorate { .. }

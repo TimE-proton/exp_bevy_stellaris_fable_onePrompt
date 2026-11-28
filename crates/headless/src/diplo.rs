@@ -2,7 +2,7 @@
 
 use sim::diplomacy::{Archetype, TreatyKind};
 use sim::endgame::Ending;
-use sim::harness::RunSummary;
+use sim::harness::{RunSummary, YearMark};
 
 /// Jahre, zu denen die Zahl der souveränen Verbünde gezeigt wird.
 const MARK_YEARS: [u64; 6] = [25, 50, 75, 100, 150, 200];
@@ -198,6 +198,51 @@ pub fn print(runs: &[RunSummary], years: u64) {
             );
         }
     }
+    // Einschätzungen über freie Gemeinschaften im Lauf der Partie: Am Ende sind die
+    // meisten Übrigen Schützlinge, deren Bild kaum noch Taten nährt.
+    let mut line = Vec::new();
+    for year in JUDGE_YEARS.iter().filter(|year| **year <= years) {
+        let (judged, hits) = pooled(runs, *year).judged();
+        if judged > 0 {
+            line.push(format!(
+                "J{year} {:.0} % von {judged}",
+                100.0 * hits as f64 / judged as f64
+            ));
+        }
+    }
+    if !line.is_empty() {
+        println!(
+            "Einschätzungen freier Gemeinschaften (wahre Grundhaltung zuerst, Zufall 25 %): {}",
+            line.join(", ")
+        );
+        let mut now = Vec::new();
+        for year in JUDGE_YEARS.iter().filter(|year| **year <= years) {
+            let confusion = pooled(runs, *year).confusion_now;
+            let judged: u32 = confusion.iter().flatten().sum();
+            let hits: u32 = (0..4).map(|index| confusion[index][index]).sum();
+            if judged > 0 {
+                now.push(format!(
+                    "J{year} {:.0} %",
+                    100.0 * hits as f64 / judged as f64
+                ));
+            }
+        }
+        println!(
+            "  gemessen an der gegenwärtig stärksten Grundhaltung: {}",
+            now.join(", ")
+        );
+        for year in [60, 90].into_iter().filter(|year| *year <= years) {
+            let confusion = pooled(runs, year).confusion;
+            println!(
+                "  J{year}, Zeile = wahre, Spalte = geschätzte Grundhaltung (koop/opp/miss/exp): {}",
+                confusion
+                    .iter()
+                    .map(|row| format!("{row:?}"))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            );
+        }
+    }
     let judged: u32 = runs.iter().map(|run| run.dossiers_judged).sum();
     let hits: f64 = runs
         .iter()
@@ -212,6 +257,31 @@ pub fn print(runs: &[RunSummary], years: u64) {
             100.0 * hits / judged as f64
         );
     }
+}
+
+/// Jahre, zu denen die Treffer der Einschätzungen gezeigt werden.
+const JUDGE_YEARS: [u64; 5] = [45, 60, 75, 90, 120];
+
+/// Einschätzungen aller Läufe zum Beginn des Jahres, summiert (nur Läufe, die dann noch
+/// liefen).
+pub fn pooled(runs: &[RunSummary], year: u64) -> YearMark {
+    let mut total = YearMark::default();
+    for mark in runs
+        .iter()
+        .filter_map(|run| run.marks.iter().find(|mark| mark.year == year))
+    {
+        for (row, add) in total.confusion.iter_mut().zip(mark.confusion) {
+            for (slot, value) in row.iter_mut().zip(add) {
+                *slot += value;
+            }
+        }
+        for (row, add) in total.confusion_now.iter_mut().zip(mark.confusion_now) {
+            for (slot, value) in row.iter_mut().zip(add) {
+                *slot += value;
+            }
+        }
+    }
+    total
 }
 
 fn ending_short(run: &RunSummary) -> Option<String> {

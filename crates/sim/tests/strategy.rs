@@ -250,3 +250,44 @@ fn the_true_archetype_shows_in_what_a_community_does() {
     assert!(per(exp, 3) > per(coop, 3), "Embargos {sums:?}");
     assert!(per(coop, 4) <= per(exp, 4), "Brüche {sums:?}");
 }
+
+/// Prüfung 11 der Synthese: Mit reinen Haltungen ohne Drift erkennt das Verhalten die
+/// Grundhaltung. Über acht Partien führt in den Jahren 60, 75 und 90 die wahre
+/// Grundhaltung in wenigstens 60 % der fremden Dossiers über freie Gemeinschaften. Braucht
+/// das Merkmal `reveal` und dauert lange.
+#[cfg(feature = "reveal")]
+#[test]
+#[ignore]
+fn behaviour_identifies_archetype() {
+    let mut data = GameData::load_workspace().unwrap();
+    let levers = &mut data.diplomacy.levers;
+    levers.drift = 0.0;
+    levers.anchor_main = 1.0;
+    levers.anchor_rest = 0.0;
+    let seeds: u64 = std::env::var("KONFLUENZ_SEEDS")
+        .ok()
+        .and_then(|text| text.parse().ok())
+        .unwrap_or(8);
+    let mut confusion = [[0u32; 4]; 4];
+    for seed in 0..seeds {
+        let (_, violation, marks) =
+            run_tracked(&data, seed, 91 * DAYS_PER_YEAR, &WarScript::default());
+        assert_eq!(violation, None, "Seed {seed}");
+        for mark in marks
+            .iter()
+            .filter(|mark| [60, 75, 90].contains(&mark.year))
+        {
+            for (row, add) in confusion.iter_mut().zip(mark.confusion) {
+                for (slot, value) in row.iter_mut().zip(add) {
+                    *slot += value;
+                }
+            }
+        }
+    }
+    let judged: u32 = confusion.iter().flatten().sum();
+    let hits: u32 = (0..4).map(|index| confusion[index][index]).sum();
+    let share = hits as f64 / judged.max(1) as f64;
+    println!("Treffer {share:.2} von {judged}: {confusion:?}");
+    assert!(judged >= 100, "zu wenige Dossiers: {judged}");
+    assert!(share >= 0.6, "Treffer {share:.2}: {confusion:?}");
+}

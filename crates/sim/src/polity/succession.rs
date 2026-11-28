@@ -394,6 +394,7 @@ impl<'a> Succession<'a> {
             survey: _,
             battles_counted_until: _,
             bind_year: _,
+            last_approach: _,
             // Das Zählwerk wächst mit, wenn die Neue etwas tut.
             tally: _,
         } = &mut **diplomacy;

@@ -255,6 +255,15 @@ impl Minds {
         Some(Archetype::from_index(main))
     }
 
+    /// Grundhaltung mit dem größten gegenwärtigen Gewicht: wohin der Druck die Haltung
+    /// getrieben hat. Wie [`Minds::anchor_archetype`] nur für Auswertungen und Prüfungen.
+    #[cfg(any(test, feature = "reveal"))]
+    pub fn current_archetype(&self, polity: PolityId) -> Option<Archetype> {
+        let mind = self.list.get(polity.index())?;
+        let main = (0..4).max_by(|a, b| mind.weights[*a].total_cmp(&mind.weights[*b]))?;
+        Some(Archetype::from_index(main))
+    }
+
     /// Gewichte einer Gemeinschaft, nur für Prüfungen innerhalb der KI.
     #[cfg(test)]
     pub(in crate::ai) fn weights(&self, polity: PolityId) -> [f32; 4] {

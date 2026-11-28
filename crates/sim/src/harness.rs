@@ -462,6 +462,21 @@ pub struct YearMark {
     /// Freie lebende Gemeinschaften und souveräne Verbünde.
     pub free: u32,
     pub sovereigns: u32,
+    /// Einschätzungen über freie Gemeinschaften (Dossiers lebender Beobachter mit
+    /// wenigstens einem Indiz): Zeile = wahre Grundhaltung, Spalte = führende der
+    /// Einschätzung. Nur mit dem Merkmal `reveal`, sonst leer.
+    pub confusion: [[u32; 4]; 4],
+    /// Ebenso, die Zeile nach der Grundhaltung mit dem größten gegenwärtigen Gewicht.
+    pub confusion_now: [[u32; 4]; 4],
+}
+
+impl YearMark {
+    /// Zahl der bewerteten Einschätzungen und der Treffer.
+    pub fn judged(&self) -> (u32, u32) {
+        let judged = self.confusion.iter().flatten().sum();
+        let hits = (0..4).map(|index| self.confusion[index][index]).sum();
+        (judged, hits)
+    }
 }
 
 impl YearMark {
@@ -479,10 +494,32 @@ impl YearMark {
                 crate::endgame::is_sovereign(bloc, census.population, &data.balance.endgame)
             })
             .count() as u32;
+        let truth = truth(sim);
+        let now = truth_now(sim);
+        let mut confusion = [[0u32; 4]; 4];
+        let mut confusion_now = [[0u32; 4]; 4];
+        let alive: Vec<PolityId> = sim.polities().alive().map(|polity| polity.id).collect();
+        for subject in alive.iter().filter(|id| diplomacy.is_free(**id)) {
+            let Some(true_archetype) = truth.get(subject.index()).copied().flatten() else {
+                continue;
+            };
+            for observer in alive.iter().filter(|observer| *observer != subject) {
+                let dossier = diplomacy.dossier(*observer, *subject);
+                if dossier.weight > 0.0 {
+                    let leading = dossier.leading().0.index();
+                    confusion[true_archetype.index()][leading] += 1;
+                    if let Some(current) = now.get(subject.index()).copied().flatten() {
+                        confusion_now[current.index()][leading] += 1;
+                    }
+                }
+            }
+        }
         YearMark {
             year: sim.clock().day() / crate::clock::DAYS_PER_YEAR,
             free: census.blocs.len() as u32,
             sovereigns,
+            confusion,
+            confusion_now,
         }
     }
 }
@@ -705,6 +742,23 @@ fn truth(sim: &Headless) -> Vec<Option<crate::diplomacy::Archetype>> {
             .list
             .iter()
             .map(|polity| ai.minds.anchor_archetype(polity.id))
+            .collect()
+    }
+    #[cfg(not(feature = "reveal"))]
+    {
+        vec![None; sim.polities().list.len()]
+    }
+}
+
+/// Gegenwärtig stärkste Grundhaltung aller Gemeinschaften, wenn `reveal` sie freigibt.
+fn truth_now(sim: &Headless) -> Vec<Option<crate::diplomacy::Archetype>> {
+    #[cfg(feature = "reveal")]
+    {
+        let ai = sim.world().resource::<AiState>();
+        sim.polities()
+            .list
+            .iter()
+            .map(|polity| ai.minds.current_archetype(polity.id))
             .collect()
     }
     #[cfg(not(feature = "reveal"))]

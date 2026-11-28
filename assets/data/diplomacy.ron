@@ -19,6 +19,9 @@
         act: 0.15,
         temperature: 0.05,
         tremble: 0.002,
+        // Beobachter bewerten weicher, als gewählt wird: Sie sehen die Lage nur von außen.
+        observer_temperature: 0.20,
+        observer_tremble: 0.02,
         anchor_main: 0.70,
         anchor_rest: 0.10,
         // Jede Gemeinschaft zieht ihre Grundhaltung für sich: kooperativ, opportunistisch,

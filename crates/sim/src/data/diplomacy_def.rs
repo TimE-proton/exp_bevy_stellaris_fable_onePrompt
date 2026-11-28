@@ -86,6 +86,11 @@ pub struct DiplomacyLevers {
     pub temperature: f32,
     /// Restwahrscheinlichkeit jeder Wahl, wenn keine verlockt.
     pub tremble: f32,
+    /// Temperatur und Restwahrscheinlichkeit, mit denen Beobachter eine Tat bewerten.
+    /// Weicher als die der Wahl selbst: Sie kennen die Lage nur aus dem öffentlichen Bild,
+    /// nicht aus dem eigenen des Handelnden.
+    pub observer_temperature: f32,
+    pub observer_tremble: f32,
     /// Gewicht der Grundhaltung, mit der eine Gemeinschaft beginnt, und das der übrigen.
     pub anchor_main: f32,
     pub anchor_rest: f32,
@@ -181,7 +186,7 @@ pub struct DiplomacyLevers {
     pub closed_borders: bool,
     /// Gründerzeit in Jahren: So lange besiedeln die Gemeinschaften nur. Die KI eröffnet
     /// nichts, schlägt nichts vor und bietet keinen Frieden an; Vorschläge beantwortet
-    /// sie von Anfang an.
+    /// sie von Anfang an, Bindungen aber lehnt sie ab (`diplomacy::rules`).
     pub founding_years: u64,
     /// Zuschlagen: Tage der Vorbereitung bis zur Erklärung, Jahre, die ein Plan gilt, und
     /// die geringste Aussicht auf den Sieg, mit der die KI noch erklärt.
@@ -224,6 +229,18 @@ pub struct DiplomacyLevers {
     pub merge_lead_min: f32,
     pub contact_trade: f32,
     pub contact_union: f32,
+}
+
+impl DiplomacyLevers {
+    /// Die Hebel, mit denen Beobachter Taten bewerten: Temperatur und Zittern der Wahl
+    /// durch `observer_temperature` und `observer_tremble` ersetzt.
+    pub fn for_observers(&self) -> DiplomacyLevers {
+        DiplomacyLevers {
+            temperature: self.observer_temperature,
+            tremble: self.observer_tremble,
+            ..self.clone()
+        }
+    }
 }
 
 /// Inhalt von `diplomacy.ron`.

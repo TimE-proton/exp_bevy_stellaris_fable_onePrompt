@@ -130,6 +130,16 @@ pub enum Occasion {
     Answer(Answering, Picture),
     /// Kriegsziel bei der Erklärung: Unterwerfung, begrenzt.
     Aim(Picture),
+    /// Zurückhaltung: ein Jahr ohne Zuschlagen und ohne Annäherung. Gewählt wird wie bei
+    /// der Eröffnung, aber unter der Bedingung, dass nicht zugeschlagen wurde: Ein Plan
+    /// zum Zuschlagen wartet oft Jahre auf seine Gelegenheit (Vorbereitung, Siegaussicht,
+    /// nur ein Krieg zugleich), sein Ausbleiben verrät wenig. Binden fällt dem Abwarten
+    /// zu, wenn keine Stufe angetragen werden kann (`rung`) oder das Profil sie selbst
+    /// nicht annähme. Bewertet wird nur das Abwarten gegen das Binden.
+    Restraint {
+        picture: Picture,
+        rung: Option<TreatyKind>,
+    },
     /// Stetig: Anteil des Flottenunterhalts an den Einnahmen bei gegebener Bedrohung.
     /// `blur` weitet die Streuung, wenn der Beobachter wenig Einblick hat.
     Arming { threat: f32, blur: f32 },
@@ -150,7 +160,9 @@ impl Occasion {
     /// Bezeichnungen der Wahlen; leer für stetige Gelegenheiten.
     pub fn options(&self) -> &'static [&'static str] {
         match self {
-            Occasion::Opening(_) => &["Zuschlagen", "Binden", "Abwarten"],
+            Occasion::Opening(_) | Occasion::Restraint { .. } => {
+                &["Zuschlagen", "Binden", "Abwarten"]
+            }
             Occasion::Answer(..) => &["Annahme", "Ablehnung"],
             Occasion::Aim(_) => &["Unterwerfung", "begrenzt"],
             Occasion::Arming { .. } => &[],
@@ -183,6 +195,13 @@ pub fn win_chance(picture: &Picture, profile: &ArchetypeDef, levers: &DiplomacyL
     let foe = lo + profile.caution * (hi - lo).max(0.0);
     let ratio = levers.def_adv * foe * (1.0 + picture.hops / 8.0) / picture.own_fleet.max(1e-3);
     1.0 / (1.0 + ratio * ratio)
+}
+
+/// Reicht die Siegaussicht für eine Erklärung? Die Schwelle `strike_win` sinkt mit der
+/// Not bis um `want_boldness`.
+pub fn strike_ready(picture: &Picture, profile: &ArchetypeDef, levers: &DiplomacyLevers) -> bool {
+    let needed = levers.strike_win * (1.0 - levers.want_boldness * picture.want);
+    win_chance(picture, profile, levers) >= needed
 }
 
 /// Nutzen, zuzuschlagen.
@@ -307,6 +326,15 @@ pub fn choice_probs(
             levers,
         ),
         Occasion::Aim(picture) => softmax(&[u_subjugate(picture, profile), 0.0], levers),
+        Occasion::Restraint { picture, rung } => {
+            let probs = choice_probs(profile, &Occasion::Opening(*picture), levers);
+            let binds = rung.is_some_and(|kind| {
+                u_accept(Answering::Treaty(kind), picture, profile, levers) >= 0.0
+            });
+            let bind = if binds { probs[BIND] } else { 0.0 };
+            let rest = (bind + probs[WAIT]).max(1e-9);
+            vec![0.0, bind / rest, probs[WAIT].max(0.0) / rest]
+        }
         Occasion::Arming { .. } => Vec::new(),
     }
 }
@@ -351,6 +379,8 @@ pub enum DeclineReason {
     Ahead,
     TermsTooHarsh,
     Sovereignty,
+    /// In der Gründerzeit geht niemand Bindungen ein.
+    Founding,
 }
 
 impl DeclineReason {
@@ -363,6 +393,7 @@ impl DeclineReason {
             DeclineReason::Ahead => "wir liegen vorn",
             DeclineReason::TermsTooHarsh => "Bedingungen zu hart",
             DeclineReason::Sovereignty => "Eigenständigkeit",
+            DeclineReason::Founding => "noch in der Gründerzeit",
         }
     }
 }
