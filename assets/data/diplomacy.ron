@@ -68,7 +68,10 @@
         protectorate_tribute: 0.05,
         reparations: 0.10,
         terms_years: 10,
-        terms_tribute: 20.0,
+        // Gemessen (16 Partien, 250 Jahre): Bei 20 Punkten reichte der Vorsprung fast nie
+        // für Bedingungen, und 64 % der Kriege endeten ohne; bei 10 sind es 58 %, und
+        // Tribut mit Abtretung kommt doppelt so oft vor.
+        terms_tribute: 10.0,
         terms_subjugate: 40.0,
         // Was die Unterwerfung den Unterlegenen in der Abwägung kostet (Anteil seiner
         // Bevölkerung): Wer weit zurückliegt und müde ist, fügt sich.

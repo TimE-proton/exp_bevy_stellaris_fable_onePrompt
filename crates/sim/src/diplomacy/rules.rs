@@ -68,9 +68,10 @@ pub fn next_rung(ground: &Ground, a: PolityId, b: PolityId) -> Option<TreatyKind
     })
 }
 
-/// Führt `me` einen Krieg um die Unterwerfung des Absenders, ist noch nicht müde und hat
-/// die halbe Frist nicht verbraucht, oder liegt sie vorn? Dann nimmt sie keinen Frieden
-/// an, der ihr die Unterwerfung nicht bringt.
+/// Führt `me` einen Krieg um die Unterwerfung des Absenders, hat die halbe Frist nicht
+/// verbraucht und ist noch nicht müde oder liegt vorn? Dann nimmt sie keinen Frieden an,
+/// der ihr die Unterwerfung nicht bringt. Nach der halben Frist nimmt sie, was der
+/// Vorsprung erlaubt.
 pub fn presses_on(ground: &Ground, me: PolityId, proposal: &Proposal) -> bool {
     let levers = &ground.data.diplomacy.levers;
     let Deal::Peace(terms) = &proposal.deal else {
@@ -80,12 +81,12 @@ pub fn presses_on(ground: &Ground, me: PolityId, proposal: &Proposal) -> bool {
         return false;
     };
     let lead = war::lead_of(ground.diplomacy, ground.finance, levers, me, proposal.from);
-    let fresh = war::weariness(ground.finance, me) < 50.0
-        && war::months(known, ground.day * TICKS_PER_DAY) < levers.war_max_months / 2;
-    // Wer vorn liegt, wartet notfalls auf das Diktat.
+    let early = war::months(known, ground.day * TICKS_PER_DAY) < levers.war_max_months / 2;
+    let fresh = war::weariness(ground.finance, me) < 50.0;
     known.attacker == me
         && known.aim == WarAim::Subjugation
         && !(terms.subjugate && terms.yielder == Some(proposal.from))
+        && early
         && (fresh || lead >= levers.terms_tribute)
 }
 

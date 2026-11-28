@@ -417,7 +417,9 @@ mod tests {
         let mut limited = war();
         let attacker = PolityId(0);
         let defender = PolityId(1);
-        let small = terms_band(Some(&limited), 10.0, false, attacker, &levers);
+        // Knapp unter der Schwelle des Tributs: nichts zu fordern.
+        let below = levers.terms_tribute - 1.0;
+        let small = terms_band(Some(&limited), below, false, attacker, &levers);
         assert!(!small.concessions && !small.subjugation);
         let mid = terms_band(Some(&limited), 30.0, false, attacker, &levers);
         assert!(mid.concessions && !mid.subjugation && mid.cede_share > 0.0);

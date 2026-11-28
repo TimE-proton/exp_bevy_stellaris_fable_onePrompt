@@ -499,7 +499,13 @@ impl YearMark {
         let mut confusion = [[0u32; 4]; 4];
         let mut confusion_now = [[0u32; 4]; 4];
         let alive: Vec<PolityId> = sim.polities().alive().map(|polity| polity.id).collect();
-        for subject in alive.iter().filter(|id| diplomacy.is_free(**id)) {
+        // Wessen Diplomatie ein Drehbuch führt, dessen Grundhaltung sagt über sein Handeln
+        // nichts: Er zählt nicht.
+        let scripted = &sim.world().resource::<AiState>().diplomacy_hold;
+        for subject in alive
+            .iter()
+            .filter(|id| diplomacy.is_free(**id) && !scripted.contains(id))
+        {
             let Some(true_archetype) = truth.get(subject.index()).copied().flatten() else {
                 continue;
             };
@@ -774,8 +780,9 @@ fn accuracy(sim: &Headless, public: bool) -> Option<(f64, u32)> {
     let truth = truth(sim);
     let diplomacy = sim.world().resource::<crate::diplomacy::Diplomacy>();
     let alive: Vec<PolityId> = sim.polities().alive().map(|polity| polity.id).collect();
+    let scripted = &sim.world().resource::<AiState>().diplomacy_hold;
     let (mut hits, mut count) = (0u32, 0u32);
-    for subject in &alive {
+    for subject in alive.iter().filter(|id| !scripted.contains(id)) {
         let Some(true_archetype) = truth.get(subject.index()).copied().flatten() else {
             continue;
         };

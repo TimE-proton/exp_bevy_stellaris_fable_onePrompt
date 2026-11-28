@@ -738,11 +738,12 @@ fn seek_peace(
         cede: war::cessions(ground.galaxy, ground.polities, me, other, band, levers),
         ..yield_to(other, false)
     };
-    // Wer auf Unterwerfung aus ist, begnügt sich nicht mit Tribut, solange er nicht
-    // müde ist und die halbe Frist nicht um ist, oder solange er vorn liegt: Dann wartet
-    // er auf das Diktat.
+    // Wer auf Unterwerfung aus ist, begnügt sich bis zur halben Frist nicht mit Tribut,
+    // solange er nicht müde ist oder vorn liegt; danach nimmt er, was der Vorsprung
+    // erlaubt.
     let pressing = aim == Some(WarAim::Subjugation)
-        && ((weary < 50.0 && months < levers.war_max_months / 2) || lead >= levers.terms_tribute);
+        && months < levers.war_max_months / 2
+        && (weary < 50.0 || lead >= levers.terms_tribute);
     // Wer vorn liegt, fordert, was das Band erlaubt, auch müde: Ein Kriegsziel endet nicht
     // ohne Ertrag, solange der Vorsprung reicht.
     let terms = if band.subjugation {

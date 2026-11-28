@@ -1203,7 +1203,7 @@ eine Gemeinschaft diplomatisch tun kann, ist ein Befehl, für den Spieler wie f�
   nichts. Nachschub und Geleit gibt es in den Häfen jedes Verbündeten.
 - **Krieg** trägt ein Ziel (begrenzt oder Unterwerfung) und eine Bilanz aus genommener
   Bevölkerung, verlorenem Flottenwert und Kriegsmüdigkeit. Je größer der Vorsprung,
-  desto mehr darf der Sieger fordern: ab 20 Punkten Tribut und Abtretungen, ab 40 (oder
+  desto mehr darf der Sieger fordern: ab 10 Punkten Tribut und Abtretungen, ab 40 (oder
   mit der eroberten Hauptwelt) die Unterwerfung, als Angreifer nur mit diesem Ziel. Wer
   nachgibt, darf jederzeit alles anbieten. Abgetretene und eroberte Welten gelten als
   genommen, die Welten eines Vasallen ebenso. Nach `war_max_months` (16 Jahre) oder bei
@@ -1268,9 +1268,9 @@ Dossiers). Die Wahl wird ein Plan für `plan_years`:
   Stufen gelten, und eine Vereinigung kommt nicht zustande) entfällt.
 - **Frieden** nach Bilanz, Ziel und Müdigkeit: Wer vorn liegt, fordert, was das Band
   erlaubt (Tribut und die nächsten Kolonien des Gegners, bis `max_cede` Welten), auch
-  müde; wer auf Unterwerfung aus ist, wartet, solange er frisch ist oder vorn liegt,
-  notfalls auf das Diktat; wer weit zurückliegt, gibt nach oder bietet Frieden ohne
-  Bedingungen an.
+  müde; wer auf Unterwerfung aus ist, wartet bis zur halben Frist, solange er frisch ist
+  oder vorn liegt, und nimmt danach, was der Vorsprung erlaubt; wer weit zurückliegt,
+  gibt nach oder bietet Frieden ohne Bedingungen an.
 - **Schutz**: Kleine suchen einmal im Jahr Schutz bei der, der sie am meisten zutrauen.
 
 Wie verschieden die Grundhaltungen handeln, zeigt `cargo sweep` (Tabelle „Verhalten je
