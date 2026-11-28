@@ -802,6 +802,10 @@ pub enum ScriptedAct {
     /// Welt des Gegners, die nicht sein Sitz ist, und dann seinen Sitz, bis er endet oder
     /// Frieden herrscht. Siehe [`WarScript::conduct`].
     Conquest { a: PolityId },
+    /// Feldherr nach Drehbuch: Von diesem Tag an führt das Drehbuch die Flotten von A in
+    /// jedem Krieg, den A führt, wie im Eroberungszug ([`WarScript::conduct`]), erklärt
+    /// selbst aber keinen. Im Frieden liegen sie zu Hause.
+    Command { a: PolityId },
     /// Ein Spieler nach Drehbuch: Von diesem Tag an führt die Strategie `style` die
     /// Diplomatie von `who` und handelt zu jedem Monatsbeginn ([`player`]).
     Player { who: PolityId, style: PlayerStyle },
@@ -813,7 +817,8 @@ impl ScriptedAct {
         match self {
             ScriptedAct::Mode { .. }
             | ScriptedAct::NeighbourMode { .. }
-            | ScriptedAct::Player { .. } => 0,
+            | ScriptedAct::Player { .. }
+            | ScriptedAct::Command { .. } => 0,
             ScriptedAct::Peace { .. } | ScriptedAct::PeaceWithAll { .. } => 1,
             ScriptedAct::War { .. }
             | ScriptedAct::BorderWar { .. }
@@ -969,6 +974,7 @@ impl WarScript {
             }
             ScriptedAct::Mode { who, mode } => sim.set_military_mode(*who, *mode),
             ScriptedAct::Player { who, .. } => player::take_over(sim, *who),
+            ScriptedAct::Command { a } => sim.set_military_mode(Some(*a), MilitaryMode::PassiveFleet),
             ScriptedAct::NeighbourMode { of, mode } => {
                 if let Some(neighbour) = nearest_neighbour(sim.galaxy(), sim.polities(), *of) {
                     sim.set_military_mode(Some(neighbour), *mode);
@@ -1134,7 +1140,13 @@ impl WarScript {
             };
             let Some(home) = own.capital else { return };
             let home_system = galaxy.planet(home).system;
-            let Some(enemy) = diplomacy.enemies_of(a).min() else {
+            // Den Gegner des eigenen Krieges zuerst, sonst den mit der kleinsten Nummer.
+            let own_war = diplomacy.enemies_of(a).filter(|enemy| {
+                diplomacy
+                    .war_between(a, *enemy)
+                    .is_some_and(|war| war.attacker == diplomacy.head(a))
+            });
+            let Some(enemy) = own_war.min().or_else(|| diplomacy.enemies_of(a).min()) else {
                 return;
             };
             let seat = polities.get(enemy).capital;
@@ -1448,7 +1460,7 @@ impl WarScript {
             .events
             .iter()
             .filter_map(|event| match event.act {
-                ScriptedAct::Conquest { a } => Some((event.day, a)),
+                ScriptedAct::Conquest { a } | ScriptedAct::Command { a } => Some((event.day, a)),
                 _ => None,
             })
             .collect();
@@ -1590,8 +1602,9 @@ pub fn diplomat_player() -> Vec<ScriptedEvent> {
 }
 
 /// Das Drehbuch „Eroberer“: Die erste Gemeinschaft führt ein Spieler nach Drehbuch, der
-/// erobert ([`PlayerStyle::Conqueror`]). Er hebt vom Jahr 20 an Truppen aus und hält
-/// seine Marine auf dem Dreifachen der Startflotte; die Flotten führt die KI.
+/// erobert ([`PlayerStyle::Conqueror`]). Er hebt vom Jahr 15 an Truppen aus, hält seine
+/// Marine auf dem Vierfachen der Startflotte und führt seine Flotten von Jahr 20 an selbst
+/// ([`ScriptedAct::Command`]), wie ein Spieler es täte.
 pub fn conqueror_player() -> Vec<ScriptedEvent> {
     let year = crate::clock::DAYS_PER_YEAR;
     let a = PolityId(0);
@@ -1604,18 +1617,22 @@ pub fn conqueror_player() -> Vec<ScriptedEvent> {
             },
         },
         ScriptedEvent {
-            day: 20 * year,
+            day: 15 * year,
             act: ScriptedAct::Garrison {
                 who: a,
                 regulars: 25.0,
             },
         },
         ScriptedEvent {
-            day: 20 * year,
+            day: 15 * year,
             act: ScriptedAct::Navy {
                 who: Some(a),
-                factor: 3.0,
+                factor: 4.0,
             },
+        },
+        ScriptedEvent {
+            day: CONQUEST_FROM_YEAR * year,
+            act: ScriptedAct::Command { a },
         },
     ]
 }

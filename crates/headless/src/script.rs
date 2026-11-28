@@ -47,8 +47,9 @@ pub struct ScriptArgs {
     /// `diplomat`: Gemeinschaft 0 führt vom ersten Tag an ein Spieler nach Drehbuch, der
     /// die Vereinigung sucht (Verträge, Beteiligungen, Vereinigung unter eigener Führung,
     /// Schutz für Kleine, nie Krieg). `eroberer`: Gemeinschaft 0 führt ein Spieler nach
-    /// Drehbuch, der vom Jahr 25 an schwache Nachbarn mit dem Ziel der Unterwerfung angreift;
-    /// er rüstet vom Jahr 20 an auf das Dreifache der Startflotte und hebt Truppen aus.
+    /// Drehbuch, der vom Jahr 20 an schwache Nachbarn mit dem Ziel der Unterwerfung angreift;
+    /// er rüstet vom Jahr 15 an auf das Vierfache der Startflotte und hebt Truppen aus;
+    /// seine Flotten führt vom Jahr 20 an das Drehbuch.
     #[arg(long, value_enum)]
     pub preset: Option<Preset>,
     /// Militärische Führung durch die KI, beliebig oft: WER (Nummer ab 0, `alle` für

@@ -9,10 +9,12 @@
 //!   ihr einer erklärt wird.
 //! - [`PlayerStyle::Conqueror`] erobert: Vom Jahr [`CONQUEST_FROM_YEAR`] an erklärt sie
 //!   dem schwächsten ihrer drei nächsten freien Nachbarn den Krieg mit dem Ziel der
-//!   Unterwerfung, sobald ihre Flotte dessen geschätzte deutlich übertrifft, und fordert
-//!   die Unterwerfung, sobald das Band es erlaubt, nach drei Jahren mit Vorsprung
-//!   wenigstens Tribut (genommene Welten bleiben genommen). Verträge, Schutz und Vereinigung lehnt
-//!   sie ab; Kriege, die andere ihr erklären, beendet sie gern ohne Bedingungen.
+//!   Unterwerfung, sobald ihre Flotte dessen geschätzte erreicht, und fordert die
+//!   Unterwerfung, sobald das Band es erlaubt, nach zwei Jahren mit Vorsprung wenigstens
+//!   Tribut (genommene Welten bleiben genommen); sonst wartet sie auf das Diktat. Vom
+//!   Jahr 100 an wagt sie auch Stärkere. Verträge, Schutz und Vereinigung lehnt sie ab;
+//!   Kriege, die andere ihr erklären, beendet sie gern ohne Bedingungen. Ihre Flotten führt
+//!   ein Drehbuch ([`super::ScriptedAct::Command`]).
 
 use super::Headless;
 use crate::ai::AiState;
@@ -33,11 +35,15 @@ pub enum PlayerStyle {
 }
 
 /// Vom Beginn dieses Jahres an erklärt der Eroberer Kriege.
-pub const CONQUEST_FROM_YEAR: u64 = 25;
+pub const CONQUEST_FROM_YEAR: u64 = 20;
 
 /// Ab diesem Verhältnis der eigenen Flotte zur oberen Schätzung der fremden erklärt der
 /// Eroberer den Krieg.
-const CONQUEST_ODDS: f32 = 1.1;
+const CONQUEST_ODDS: f32 = 1.0;
+
+/// Von diesem Jahr an genügt dem Eroberer dieses Verhältnis.
+const LATE_YEAR: u64 = 100;
+const LATE_ODDS: f32 = 0.6;
 
 /// Übernimmt die Diplomatie von `who`: Die KI tut dort fortan nichts mehr.
 pub fn take_over(sim: &mut Headless, who: PolityId) {
@@ -203,8 +209,8 @@ fn conqueror(ground: &Ground, who: PolityId, out: &mut Vec<SimCommand>) {
                 tribute_years: levers.terms_years / 2,
                 subjugate: true,
             })
-        } else if lead >= levers.terms_tribute + 10.0 && months >= 36 {
-            // Genommene Welten bleiben genommen: Nach drei Jahren nimmt sie Tribut und
+        } else if lead >= levers.terms_tribute && months >= 24 {
+            // Genommene Welten bleiben genommen: Nach zwei Jahren nimmt sie Tribut und
             // sucht sich das nächste Ziel.
             Some(PeaceTerms {
                 yielder: Some(*other),
@@ -259,7 +265,13 @@ fn conqueror(ground: &Ground, who: PolityId, out: &mut Vec<SimCommand>) {
     };
     let own = ground.diplomacy.surveyed(who).fleet_value;
     let foe = ground.fleet_estimate(Some(who), target).hi;
-    if own >= CONQUEST_ODDS * foe {
+    // Spät in der Partie, wenn sie nicht mehr wächst, wagt sie auch den Ebenbürtigen.
+    let odds = if day >= LATE_YEAR * DAYS_PER_YEAR {
+        LATE_ODDS
+    } else {
+        CONQUEST_ODDS
+    };
+    if own >= odds * foe {
         out.push(SimCommand::DeclareWarWithAim {
             target,
             aim: WarAim::Subjugation,
