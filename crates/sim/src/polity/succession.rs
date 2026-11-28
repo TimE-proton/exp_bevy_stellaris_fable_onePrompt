@@ -973,7 +973,7 @@ impl<'a> Succession<'a> {
         } = &mut **ai;
         modes.remove(&from);
         minds.forget(from);
-        scripted_wars.retain(|(a, b)| *a != from && *b != from);
+        scripted_wars.retain(|(a, b), _| *a != from && *b != from);
         diplomacy_hold.remove(&from);
         if let Some(plan) = plans.get_mut(from.index()) {
             *plan = MilitaryPlan {

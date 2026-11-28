@@ -1059,10 +1059,21 @@ impl WarScript {
     /// Vermerkt einen Krieg als einen des Drehbuchs (oder nimmt den Vermerk zurück): Die KI
     /// bietet darin keinen Frieden an.
     fn mark_scripted(sim: &mut Headless, a: PolityId, b: PolityId, on: bool) {
+        let day = sim.clock().day();
+        // Führen die beiden schon Krieg, wird die Erklärung abgelehnt: Der laufende Krieg
+        // bleibt, wessen er war.
+        if on
+            && sim
+                .world()
+                .resource::<crate::diplomacy::Diplomacy>()
+                .at_war(a, b)
+        {
+            return;
+        }
         let mut ai = sim.world_mut().resource_mut::<AiState>();
         let key = crate::diplomacy::pair(a, b);
         if on {
-            ai.scripted_wars.insert(key);
+            ai.scripted_wars.insert(key, day);
         } else {
             ai.scripted_wars.remove(&key);
         }

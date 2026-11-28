@@ -903,13 +903,17 @@ fn settle_wars(
     let tick = clock.tick;
     let mut succession = params.borrow();
     let levers = succession.data.diplomacy.levers.clone();
+    // Vermerke des Drehbuchs, die keinem laufenden Krieg mehr gelten, verfallen.
+    succession
+        .ai
+        .prune_scripted_wars(succession.diplomacy, tick / TICKS_PER_DAY);
     let wars: Vec<(PolityId, PolityId)> = succession.diplomacy.wars.iter().copied().collect();
     for (a, b) in wars {
         let Some(known) = succession.diplomacy.war_between(a, b).cloned() else {
             continue;
         };
         // Einen Krieg, den ein Drehbuch erklärt hat, beendet nur das Drehbuch.
-        if succession.ai.scripted_wars.contains(&pair(a, b)) {
+        if succession.ai.is_scripted_war(succession.diplomacy, a, b) {
             continue;
         }
         let wear = [

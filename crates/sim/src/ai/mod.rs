@@ -235,10 +235,13 @@ pub struct AiState {
     /// Verborgene Haltungen je Gemeinschaft. Von außerhalb der KI nicht lesbar.
     #[serde(default)]
     pub minds: mind::Minds,
-    /// Kriege (Paare, kleinere Nummer zuerst), die ein Drehbuch erklärt hat: Sie beendet
-    /// nur das Drehbuch (kein Diktat), die KI bietet darin keinen Frieden an.
+    /// Kriege (Paare, kleinere Nummer zuerst), die ein Drehbuch erklärt hat, mit dem Tag
+    /// des Vermerks: Sie beendet nur das Drehbuch (kein Diktat), die KI bietet darin keinen
+    /// Frieden an. Der Vermerk gilt nur für den Krieg, der an diesem Tag begann
+    /// ([`AiState::is_scripted_war`]); wurde die Erklärung abgelehnt oder endete der Krieg
+    /// auf anderem Weg, ist ein späterer Krieg desselben Paares wieder einer der KI.
     #[serde(default)]
-    pub scripted_wars: BTreeSet<(PolityId, PolityId)>,
+    pub scripted_wars: BTreeMap<(PolityId, PolityId), u64>,
     /// Gemeinschaften, deren Diplomatie ein Drehbuch führt (ein Spieler nach Drehbuch): Die
     /// KI eröffnet, schlägt und antwortet für sie nichts; Wirtschaft und Flotten führt
     /// sie weiter.
@@ -246,7 +249,42 @@ pub struct AiState {
     pub diplomacy_hold: BTreeSet<PolityId>,
 }
 
+/// Siehe [`AiState::is_scripted_war`].
+fn scripted_war(
+    marks: &BTreeMap<(PolityId, PolityId), u64>,
+    diplomacy: &crate::diplomacy::Diplomacy,
+    a: PolityId,
+    b: PolityId,
+) -> bool {
+    marks
+        .get(&crate::diplomacy::pair(a, b))
+        .is_some_and(|marked| {
+            diplomacy
+                .war_between(a, b)
+                .is_some_and(|war| war.since_day >= *marked && war.since_day <= *marked + 1)
+        })
+}
+
 impl AiState {
+    /// Ist der laufende Krieg der beiden einer des Drehbuchs? Nur, wenn er an dem Tag des
+    /// Vermerks (oder am Tag danach, falls die Erklärung über den Tageswechsel lief)
+    /// begann.
+    pub fn is_scripted_war(
+        &self,
+        diplomacy: &crate::diplomacy::Diplomacy,
+        a: PolityId,
+        b: PolityId,
+    ) -> bool {
+        scripted_war(&self.scripted_wars, diplomacy, a, b)
+    }
+
+    /// Vergisst Vermerke, die keinem laufenden Krieg mehr gelten.
+    pub fn prune_scripted_wars(&mut self, diplomacy: &crate::diplomacy::Diplomacy, day: u64) {
+        let marks = self.scripted_wars.clone();
+        self.scripted_wars
+            .retain(|(a, b), marked| day <= *marked + 1 || scripted_war(&marks, diplomacy, *a, *b));
+    }
+
     /// Wie die KI diese Gemeinschaft militärisch führt.
     pub fn mode(&self, polity: PolityId) -> MilitaryMode {
         self.modes

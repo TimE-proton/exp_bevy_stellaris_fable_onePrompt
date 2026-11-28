@@ -84,12 +84,17 @@ fn normalize(weights: [f32; 4]) -> [f32; 4] {
     }
 }
 
+/// Schlüssel des Zufallsstroms der Grundhaltungen.
+const ANCHOR_STREAM: u64 = 0xD15_0000_0000;
+
 /// Grundhaltung, mit der die `k`-te Gemeinschaft beginnt: für jede Gemeinschaft für sich
 /// gezogen, nach den Gewichten `anchor_draw`.
 fn draw_anchor(data: &GameData, seed: u64, k: usize) -> usize {
     let weights = data.diplomacy.levers.anchor_draw.map(|w| w.max(0.0) as f64);
     let total: f64 = weights.iter().sum();
-    let mut rng = Rng::stream(seed, Domain::Ai, 0, k as u64);
+    // Ein eigener Strom: Kein anderer Zug der KI (etwa die Kühnheit der Belagerung) darf
+    // dieselben Zahlen ziehen und so die Grundhaltung verraten.
+    let mut rng = Rng::stream(seed, Domain::Ai, ANCHOR_STREAM, k as u64);
     let mut roll = rng.f64() * total;
     for (index, weight) in weights.iter().enumerate() {
         if roll < *weight {

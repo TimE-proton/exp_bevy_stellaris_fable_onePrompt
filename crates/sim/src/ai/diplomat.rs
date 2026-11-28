@@ -39,7 +39,7 @@ use crate::diplomacy::occasion::{
 };
 use crate::diplomacy::sight::{Ground, Perspective};
 use crate::diplomacy::{
-    Deal, Diplomacy, PeaceTerms, TreatyKind, WarAim, choice_probs, pair, proposals, treaties, war,
+    Deal, Diplomacy, PeaceTerms, TreatyKind, WarAim, choice_probs, proposals, treaties, war,
 };
 use crate::ids::{IssuerId, PolityId};
 use crate::rng::{Domain, Rng};
@@ -676,7 +676,7 @@ fn seek_peace(
     let day = ground.day;
     if !levers.ai_peace_offers
         || ai.mode(me) != MilitaryMode::Active
-        || ai.scripted_wars.contains(&pair(me, other))
+        || ai.is_scripted_war(ground.diplomacy, me, other)
     {
         return;
     }

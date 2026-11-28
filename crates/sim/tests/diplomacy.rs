@@ -6,16 +6,20 @@
 //! KI käme mit ihrer Antwort erst nach `answer_days` Tagen und ist dann zu spät.
 
 use sim::GameData;
-use sim::ai::MilitaryMode;
+use sim::ai::{AiState, MilitaryMode};
+use sim::chronicle::Chronicle;
 use sim::clock::DAYS_PER_MONTH;
 use sim::command::{CommandOutcome, SimCommand};
 use sim::diplomacy::sight::Ground;
 use sim::diplomacy::view::{RungState, overview, relation_view};
 use sim::diplomacy::{Deal, Diplomacy, PeaceTerms, ProposalStatus, TreatyKind, WarAim};
+use sim::economy::{Economy, Money, to_money};
 use sim::endgame::{Endgame, Path};
 use sim::finance::Finance;
 use sim::fleet::Fleets;
-use sim::harness::{Headless, check_invariants, nearest_neighbour};
+use sim::harness::{
+    Headless, ScriptedAct, ScriptedEvent, WarScript, check_invariants, nearest_neighbour,
+};
 use sim::ids::{PlanetId, PolityId};
 use sim::logistics::Logistics;
 use sim::state::{SaveGame, SimConfig, money_drift};
@@ -134,6 +138,40 @@ fn ground(sim: &Headless) -> Ground<'_> {
         seed: world.resource::<SimConfig>().seed,
         day: sim.clock().day(),
     }
+}
+
+/// Zahlt die Tribute eines Monatsabschlusses auf Kopien des Zustands und meldet je
+/// Gemeinschaft, um wie viel sich ihre Staatskasse ändert.
+fn tribute_month(sim: &Headless) -> Vec<Money> {
+    let world = sim.world();
+    let before = world.resource::<Economy>().clone();
+    let mut economy = before.clone();
+    let mut diplomacy = diplomacy(sim).clone();
+    let mut chronicle = world.resource::<Chronicle>().clone();
+    sim::diplomacy::survey::pay_tributes(
+        world.resource::<GameData>(),
+        sim.polities(),
+        world.resource::<Finance>(),
+        &mut diplomacy,
+        &mut economy,
+        &mut chronicle,
+        sim.clock().tick,
+    );
+    sim.polities()
+        .list
+        .iter()
+        .map(|polity| economy.treasury(polity.id) - before.treasury(polity.id))
+        .collect()
+}
+
+/// Was `payer` als Anteil `share` seiner geglätteten Einnahmen zahlt, soweit die Kasse
+/// reicht.
+fn levy(sim: &Headless, payer: PolityId, share: f64) -> Money {
+    let revenue = sim.world().resource::<Finance>().polities[payer.index()]
+        .revenue
+        .max(0.0);
+    let treasury = sim.world().resource::<Economy>().treasury(payer).max(0);
+    to_money(share * revenue).min(treasury)
 }
 
 /// Gibt der Seite `victor` im Krieg gegen `loser` einen Vorsprung, als hätte sie dem
@@ -340,6 +378,15 @@ fn peace_terms_follow_the_lead() {
     assert!((endgame(&sim).absorbed_pop[colony.index()] - population).abs() < 1e-6);
     let tribute = diplomacy(&sim).relation(a, b).unwrap().tribute.unwrap();
     assert_eq!(tribute.payer, b);
+    // Der Tribut geht aus der Kasse von B in die von A, in voller Höhe, sonst bewegt sich
+    // nichts.
+    let moved = tribute_month(&sim);
+    let due = levy(&sim, b, tribute.share as f64);
+    assert!(due > 0, "B hat Einnahmen und zahlt");
+    assert_eq!(moved[b.index()], -due);
+    assert_eq!(moved[a.index()], due);
+    assert_eq!(moved.iter().sum::<Money>(), 0);
+    assert_eq!(moved.iter().filter(|change| **change != 0).count(), 2);
     // Tribut wird gezahlt, ohne dass Geld entsteht oder vergeht.
     sim.run_days(2 * DAYS_PER_MONTH);
     checked(&sim);
@@ -392,6 +439,14 @@ fn subjugation_and_protection_make_wards() {
         },
     );
     assert!(reason.contains("untersteht"), "{reason}");
+    // Der Vasall zahlt seinem Herrn den Anteil `vassal_tribute` seiner Einnahmen.
+    let levers = &data().diplomacy.levers;
+    let moved = tribute_month(&sim);
+    let due = levy(&sim, b, levers.vassal_tribute as f64);
+    assert!(due > 0, "der Vasall hat Einnahmen und zahlt");
+    assert_eq!(moved[b.index()], -due);
+    assert_eq!(moved[a.index()], due);
+    assert_eq!(moved.iter().sum::<Money>(), 0);
     sim.run_days(DAYS_PER_MONTH + 1);
     checked(&sim);
 
@@ -403,6 +458,16 @@ fn subjugation_and_protection_make_wards() {
     for planet in sim.galaxy().planets_of(other) {
         assert_ne!(endgame(&sim).path_of(planet.id), Path::Own);
     }
+    // Beide Schützlinge zahlen ihr Haupt: der Vasall mehr, der Schutzbefohlene den
+    // kleineren Anteil `protectorate_tribute`.
+    let moved = tribute_month(&sim);
+    let vassal = levy(&sim, b, levers.vassal_tribute as f64);
+    let ward = levy(&sim, other, levers.protectorate_tribute as f64);
+    assert!(ward > 0, "der Schutzbefohlene hat Einnahmen und zahlt");
+    assert_eq!(moved[b.index()], -vassal);
+    assert_eq!(moved[other.index()], -ward);
+    assert_eq!(moved[a.index()], vassal + ward);
+    assert_eq!(moved.iter().sum::<Money>(), 0);
     // Die Schutzmacht entlässt den Vasallen.
     applied(&mut sim, a, SimCommand::ReleaseWard { ward: b });
     assert!(diplomacy(&sim).is_free(b));
@@ -733,4 +798,103 @@ fn the_view_never_reads_the_hidden_minds() {
             assert!((guess.belief - 0.25).abs() < 1e-6);
         }
     }
+}
+
+#[test]
+fn only_the_addressee_answers_and_only_the_sender_withdraws() {
+    let mut sim = game(8);
+    sim.run_days(100);
+    let (a, b) = neighbours(&sim);
+    let third = sim
+        .polities()
+        .alive()
+        .map(|polity| polity.id)
+        .find(|id| *id != a && *id != b)
+        .unwrap();
+    for deal in [
+        Deal::Treaty(TreatyKind::Trade),
+        Deal::Protectorate { ward: a },
+    ] {
+        applied(
+            &mut sim,
+            a,
+            SimCommand::Propose {
+                to: b,
+                deal: deal.clone(),
+            },
+        );
+        let id = diplomacy(&sim)
+            .proposals
+            .iter()
+            .find(|open| open.from == a && open.to == b && open.deal == deal)
+            .unwrap_or_else(|| panic!("{deal:?} ist offen"))
+            .id;
+        // Eine Dritte kann weder für den Empfänger annehmen noch für den Absender
+        // zurückziehen; auch der Absender nimmt seinen eigenen Vorschlag nicht an.
+        for (who, accept) in [(third, true), (third, false), (a, true)] {
+            let reason = rejection(
+                &mut sim,
+                who,
+                SimCommand::AnswerProposal {
+                    proposal: id,
+                    accept,
+                },
+            );
+            assert!(reason.contains("nur der Empfänger"), "{reason}");
+        }
+        for who in [third, b] {
+            let reason = rejection(&mut sim, who, SimCommand::WithdrawProposal { proposal: id });
+            assert!(reason.contains("nur der Absender"), "{reason}");
+        }
+        assert!(
+            diplomacy(&sim).proposals.iter().any(|open| open.id == id),
+            "{deal:?} bleibt offen"
+        );
+        assert!(diplomacy(&sim).is_free(a) && diplomacy(&sim).is_free(b));
+        applied(&mut sim, a, SimCommand::WithdrawProposal { proposal: id });
+    }
+    checked(&sim);
+}
+
+#[test]
+fn a_script_mark_holds_only_for_the_war_it_declared() {
+    let mut sim = game(8);
+    sim.run_days(2 * 360);
+    let (a, b) = neighbours(&sim);
+    let scripted = |sim: &Headless| {
+        sim.world()
+            .resource::<AiState>()
+            .is_scripted_war(diplomacy(sim), a, b)
+    };
+    let script_war = |sim: &mut Headless| {
+        let day = sim.clock().day();
+        WarScript::new(vec![ScriptedEvent {
+            day,
+            act: ScriptedAct::War { a, b },
+        }])
+        .run_until(sim, day + 2, false);
+    };
+    // Ein Krieg der KI, und das Drehbuch erklärt ihn ein zweites Mal: Die Erklärung wird
+    // abgelehnt, der Krieg bleibt einer der KI.
+    applied(&mut sim, a, SimCommand::DeclareWar { target: b });
+    script_war(&mut sim);
+    assert!(diplomacy(&sim).at_war(a, b));
+    assert!(!scripted(&sim), "der Vermerk gilt keinem älteren Krieg");
+    agree(&mut sim, b, a, Deal::Peace(PeaceTerms::white()));
+    sim.run_days(data().balance.military.truce_days + 1);
+
+    // Ein Krieg des Drehbuchs, beendet durch einen angenommenen Frieden statt durch das
+    // Drehbuch: Ein späterer Krieg desselben Paares ist wieder einer der KI.
+    script_war(&mut sim);
+    assert!(diplomacy(&sim).at_war(a, b));
+    assert!(scripted(&sim), "der Krieg des Drehbuchs ist vermerkt");
+    agree(&mut sim, b, a, Deal::Peace(PeaceTerms::white()));
+    assert!(!scripted(&sim));
+    sim.run_days(data().balance.military.truce_days + 1);
+    applied(&mut sim, b, SimCommand::DeclareWar { target: a });
+    assert!(!scripted(&sim), "der neue Krieg gehört der KI");
+    // Am nächsten Monatsbeginn ist der alte Vermerk vergessen.
+    sim.run_days(DAYS_PER_MONTH + 1);
+    assert!(sim.world().resource::<AiState>().scripted_wars.is_empty());
+    checked(&sim);
 }
