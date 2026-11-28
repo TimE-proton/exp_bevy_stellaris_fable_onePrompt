@@ -256,7 +256,9 @@ fn dossier_view(ui: &mut egui::Ui, sim: &SimRefs, view: &RelationView) {
         ui.label(
             detail(
                 "Noch keine. Indizien sind öffentliche Taten: Kriegserklärungen und ihre Ziele, \
-                 Anträge auf Bindung und Antworten auf Vorschläge.",
+                 Anträge auf Bindung, Antworten auf Vorschläge und ein Jahr der Zurückhaltung. \
+                 Was eine öffentliche Regel vorschreibt (etwa in der Gründerzeit), verrät \
+                 nichts.",
             )
             .color(MUTED),
         );

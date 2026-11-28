@@ -25,11 +25,17 @@ use sim::state::SimConfig;
 /// Überschriften und Knöpfe; README und Tests nennen sie.
 pub const TITLE_OTHER: &str = "Eine Gemeinschaft endet";
 pub const TITLE_PLAYER: &str = "Die eigene Gemeinschaft hat geendet";
+pub const TITLE_MERGED: &str = "Die eigene Gemeinschaft ist aufgegangen";
+pub const TITLE_SUBJECT: &str = "Die eigene Gemeinschaft ist nicht mehr frei";
 pub const CLOSE: &str = "Schließen";
 pub const CONTINUE_AS_OBSERVER: &str = "Als Beobachter weiter";
 /// Warum nach dem Ende der eigenen Gemeinschaft kein Befehl mehr geht.
 pub const OUT_REASON: &str = "Die eigene Gemeinschaft besteht nicht mehr: Befehle sind \
      gesperrt, die Partie läuft als Beobachterpartie weiter.";
+/// Warum nach der Unterstellung der eigenen Gemeinschaft kein Befehl mehr geht.
+pub const SUBJECT_REASON: &str = "Die eigene Gemeinschaft untersteht einer anderen: Über \
+     Krieg, Frieden und Verträge entscheidet deren Oberhaupt. Befehle sind gesperrt, die \
+     Partie läuft als Beobachterpartie weiter, bis sie entschieden ist.";
 /// Was die Kopfleiste dann neben „Beobachter“ zeigt.
 pub const OUT_LABEL: &str = "eigene Gemeinschaft ausgeschieden · Befehle gesperrt";
 
@@ -44,6 +50,8 @@ pub struct EndMessage {
     pub text: String,
     /// Es war die Gemeinschaft des Spielers.
     pub player: bool,
+    /// Überschrift des Fensters.
+    pub title: &'static str,
 }
 
 /// Wer in der laufenden Partie noch besteht, und die Meldungen, die noch zu lesen sind.
@@ -53,8 +61,19 @@ pub struct Endings {
     alive: Vec<bool>,
     /// Die Gemeinschaft, die der Spieler zuletzt geführt hat.
     player: Option<PolityId>,
+    /// Die Gemeinschaft, die der Spieler geführt hat, bevor sie endete oder unterstellt
+    /// wurde.
+    former: Option<PolityId>,
     /// Ungelesene Meldungen, die älteste zuerst.
     pub messages: Vec<EndMessage>,
+}
+
+impl Endings {
+    /// Die Gemeinschaft, die der Spieler in dieser Partie zuletzt geführt hat, auch wenn er
+    /// inzwischen nur noch zusieht. Nach dem Laden einer Beobachterpartie unbekannt.
+    pub fn led(&self) -> Option<PolityId> {
+        self.player.or(self.former)
+    }
 }
 
 /// Was die Chronik über das Ende dieser Gemeinschaft sagt: ihr jüngster Eintrag der
@@ -76,6 +95,22 @@ pub fn end_text(chronicle: &Chronicle, clock: &SimClock, name: &str) -> String {
         .unwrap_or_else(|| format!("{name} besteht nicht mehr."))
 }
 
+/// Was die Chronik über die Unterstellung dieser Gemeinschaft sagt; sonst ein schlichter
+/// Satz.
+pub fn subject_text(chronicle: &Chronicle, clock: &SimClock, name: &str) -> String {
+    let since = clock.tick.saturating_sub(3 * TICKS_PER_DAY);
+    chronicle
+        .entries
+        .iter()
+        .rev()
+        .take_while(|entry| entry.tick >= since)
+        .find(|entry| {
+            crate::ui::siege::names(&entry.text, name) && entry.text.contains("unterstellt")
+        })
+        .map(|entry| entry.text.clone())
+        .unwrap_or_else(|| format!("{name} untersteht nun einer anderen Gemeinschaft."))
+}
+
 /// Vergleicht, wer besteht, mit dem Stand des letzten Takts. Eine neue oder geladene
 /// Partie beginnt ohne Meldungen: Was dort schon geendet hat, ist keine Neuigkeit.
 pub fn observe(
@@ -92,6 +127,7 @@ pub fn observe(
             epoch: Some(epoch),
             alive: now,
             player: config.player,
+            former: None,
             messages: Vec::new(),
         };
         return false;
@@ -104,15 +140,45 @@ pub fn observe(
             let polity = &polities.list[index];
             let player = endings.player == Some(polity.id);
             player_out |= player;
+            let text = end_text(chronicle, clock, &polity.name);
+            let title = match player {
+                false => TITLE_OTHER,
+                true if text.contains("geht in") => TITLE_MERGED,
+                true => TITLE_PLAYER,
+            };
             endings.messages.push(EndMessage {
                 polity: polity.id,
                 name: polity.name.clone(),
                 color: polity.color,
                 date: clock.date(),
-                text: end_text(chronicle, clock, &polity.name),
+                text,
                 player,
+                title,
             });
         }
+    }
+    // Die Gemeinschaft des Spielers besteht noch, er führt sie aber nicht mehr: Sie
+    // untersteht jetzt einer anderen.
+    if let (Some(led), None) = (endings.player, config.player)
+        && let Some(polity) = polities.list.get(led.index())
+        && polity.alive
+    {
+        player_out = true;
+        endings.messages.push(EndMessage {
+            polity: led,
+            name: polity.name.clone(),
+            color: polity.color,
+            date: clock.date(),
+            text: subject_text(chronicle, clock, &polity.name),
+            player: true,
+            title: TITLE_SUBJECT,
+        });
+        // Nur einmal: Danach gilt er als Beobachter, der niemanden mehr führt.
+        endings.player = None;
+        endings.former = Some(led);
+    }
+    if player_out && endings.former.is_none() {
+        endings.former = endings.player;
     }
     endings.alive = now;
     if config.player.is_some() {
@@ -180,11 +246,7 @@ pub fn window(ctx: &egui::Context, endings: &mut Endings) {
     let Some(message) = endings.messages.first().cloned() else {
         return;
     };
-    let title = if message.player {
-        TITLE_PLAYER
-    } else {
-        TITLE_OTHER
-    };
+    let title = message.title;
     let mut close = false;
     egui::Window::new(title)
         .collapsible(false)
@@ -200,10 +262,12 @@ pub fn window(ctx: &egui::Context, endings: &mut Endings) {
                         .color(color32(message.color))
                         .strong(),
                 );
-                ui.label(
-                    RichText::new(format!("besteht seit dem {} nicht mehr.", message.date))
-                        .strong(),
-                );
+                let what = if message.title == TITLE_SUBJECT {
+                    format!("ist seit dem {} nicht mehr frei.", message.date)
+                } else {
+                    format!("besteht seit dem {} nicht mehr.", message.date)
+                };
+                ui.label(RichText::new(what).strong());
             });
             ui.add_space(4.0);
             ui.label(&message.text);
@@ -211,10 +275,16 @@ pub fn window(ctx: &egui::Context, endings: &mut Endings) {
             if message.player {
                 ui.label(RichText::new("Die Partie ist angehalten.").color(ACCENT));
                 ui.label(
-                    "Sie geht als Beobachterpartie weiter: Karte, Fenster und Chronik bleiben \
-                     offen, die Zeit läuft mit der Leertaste wieder an.",
+                    "Sie geht als Beobachterpartie weiter, bis sie entschieden ist: Karte, \
+                     Fenster und Chronik bleiben offen, die Zeit läuft mit der Leertaste \
+                     wieder an.",
                 );
-                ui.label(RichText::new(OUT_REASON).color(Color32::from_rgb(235, 110, 95)));
+                let reason = if message.title == TITLE_SUBJECT {
+                    SUBJECT_REASON
+                } else {
+                    OUT_REASON
+                };
+                ui.label(RichText::new(reason).color(Color32::from_rgb(235, 110, 95)));
             } else {
                 ui.label(small(
                     "Ihre Welten zeigt die Karte in der Farbe der neuen Besitzer; in der \

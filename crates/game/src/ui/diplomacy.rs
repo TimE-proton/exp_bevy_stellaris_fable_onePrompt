@@ -11,7 +11,7 @@
 use super::format::{decimal, grouped, percent, population};
 use super::panels::{ACCENT, MUTED, SimRefs, UiAction, color32, detail, truce_text, window_room};
 use bevy_egui::egui::{self, Color32, RichText};
-use sim::clock::{TICKS_PER_DAY, date_of_tick};
+use sim::clock::{DAYS_PER_YEAR, Date, TICKS_PER_DAY, date_of_tick};
 use sim::command::SimCommand;
 use sim::diplomacy::proposals::{Deal, PeaceTerms, ProposalStatus, check_deal};
 use sim::diplomacy::relations::{TreatyKind, WarAim};
@@ -395,6 +395,9 @@ pub fn diplomacy_window(
             }
             let ground = ground(sim);
             mailbox(ui, sim, &ground, me, actions);
+            if let Some(note) = founding_note(sim) {
+                ui.label(detail(note).color(MUTED));
+            }
             ui.separator();
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
@@ -425,6 +428,21 @@ pub fn diplomacy_window(
             });
         });
     state.open = open;
+}
+
+/// In der Gründerzeit gehen die anderen Gemeinschaften keine Bindung ein (eine öffentliche
+/// Regel, `diplomacy::rules::strategy_open`); das soll niemand erst an Ablehnungen merken.
+pub fn founding_note(sim: &SimRefs) -> Option<String> {
+    let day = sim.clock.day();
+    if sim::diplomacy::rules::strategy_open(sim.data, day) {
+        return None;
+    }
+    let years = sim.data.diplomacy.levers.founding_years;
+    Some(format!(
+        "Gründerzeit bis {}: Die anderen Gemeinschaften besiedeln nur und lehnen jede \
+         Bindung ab; Frieden schließen sie.",
+        Date::from_day(years * DAYS_PER_YEAR).year
+    ))
 }
 
 /// Eine Zeile der Liste links: Name in der Farbe der Gemeinschaft, darunter ihr Stand.
@@ -880,13 +898,26 @@ fn war_section(
             ui.label(decimal(war.their_weariness, 0));
             ui.end_row();
         });
-    ui.label(
-        detail(format!(
-            "In {} Monaten endet der Krieg von selbst: Dann diktiert der Vorsprung den Frieden.",
-            war.months_to_diktat
-        ))
-        .color(MUTED),
-    );
+    if sim.diplomacy.is_last_stand(me, view.other) {
+        ui.label(
+            detail(format!(
+                "Endkampf: Beide sind souverän, und die Galaxie steht still. Frieden ohne \
+                 Bedingungen gibt es nicht mehr; in {} Monaten unterwirft sich, wer \
+                 zurückliegt.",
+                war.months_to_diktat
+            ))
+            .color(Color32::from_rgb(235, 110, 95)),
+        );
+    } else {
+        ui.label(
+            detail(format!(
+                "In {} Monaten endet der Krieg von selbst: Dann diktiert der Vorsprung den \
+                 Frieden.",
+                war.months_to_diktat
+            ))
+            .color(MUTED),
+        );
+    }
     let band = if war.may_demand_subjugation {
         format!(
             "Unser Vorsprung erlaubt zu fordern: Tribut, Abtretungen bis {} ihrer Bevölkerung \

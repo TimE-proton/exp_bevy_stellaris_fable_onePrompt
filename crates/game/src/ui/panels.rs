@@ -1,7 +1,9 @@
 //! Die einzelnen Fenster und Leisten.
 
 use super::format::{decimal, percent, population};
-use super::{LeftTab, UiState, analysis, diplomacy, economy, finance, fleets, siege, tech};
+use super::{
+    LeftTab, UiState, analysis, diplomacy, economy, endgame, finance, fleets, siege, tech,
+};
 use crate::battle_view::campaign::{BattleMarker, WATCH, can_watch};
 use crate::endings;
 use crate::history::PriceHistory;
@@ -16,6 +18,7 @@ use sim::command::{QueuedCommand, SimCommand};
 use sim::data::{GameData, Rgb};
 use sim::diplomacy::Diplomacy;
 use sim::economy::{Economy, to_credits};
+use sim::endgame::Endgame;
 use sim::finance::Finance;
 use sim::fleet::{Battles, Fleets};
 use sim::galaxy::Galaxy;
@@ -42,6 +45,8 @@ pub struct SimRefs<'a> {
     pub research: &'a Research,
     pub diplomacy: &'a Diplomacy,
     pub sieges: &'a Sieges,
+    /// Wege der Welten, Schicksal des Spielers und der Ausgang der Partie.
+    pub endgame: &'a Endgame,
     pub history: &'a PriceHistory,
     /// Befehle, die auf den nächsten Takt warten (die Zeit steht). Nur zum Lesen: Was
     /// schon vorgemerkt ist, bietet die Oberfläche nicht an, als wäre nichts geschehen.
@@ -248,7 +253,7 @@ pub fn in_game(
         .resizable(true)
         .default_size(290.0)
         .size_range(220.0..=420.0)
-        .show(root, |ui| polities_panel(ui, sim, actions));
+        .show(root, |ui| polities_panel(ui, sim, &mut state.end, actions));
 
     let ctx = root.ctx().clone();
     battle_markers(&ctx, root.available_rect_before_wrap(), markers, actions);
@@ -474,10 +479,23 @@ fn top_bar(
                 .monospace()
                 .strong(),
         );
-        match time_controls(ui, speed) {
-            Some(TimeClick::Toggle) => actions.push(UiAction::TogglePause),
-            Some(TimeClick::Level(level)) => actions.push(UiAction::SetSpeed(level)),
-            None => {}
+        if let Some(outcome) = &sim.endgame.outcome {
+            // Nach dem Ende läuft keine Zeit mehr: Statt der Zeitsteuerung steht das Ende da.
+            ui.label(
+                RichText::new(format!("ENDE · {}", outcome.ending.label()))
+                    .color(endgame::ending_color(outcome.ending))
+                    .strong(),
+            )
+            .on_hover_text(
+                "Die Partie ist entschieden, die Galaxie steht still. Die Leiste „Endspiel“ \
+                 rechts zeigt das Endbild wieder.",
+            );
+        } else {
+            match time_controls(ui, speed) {
+                Some(TimeClick::Toggle) => actions.push(UiAction::TogglePause),
+                Some(TimeClick::Level(level)) => actions.push(UiAction::SetSpeed(level)),
+                None => {}
+            }
         }
     };
     let right = |ui: &mut egui::Ui| {
@@ -901,8 +919,16 @@ pub const ENDED: &str = "beendet";
 pub const ENDED_HINT: &str = "Diese Gemeinschaft besteht nicht mehr: Ihre letzte Welt ist \
      gefallen, oder sie ist in einer anderen aufgegangen.";
 
-fn polities_panel(ui: &mut egui::Ui, sim: &SimRefs, actions: &mut Vec<UiAction>) {
+fn polities_panel(
+    ui: &mut egui::Ui,
+    sim: &SimRefs,
+    end: &mut endgame::EndUi,
+    actions: &mut Vec<UiAction>,
+) {
     ui.add_space(4.0);
+    // Ganz oben, immer sichtbar: wie nah die Galaxie einem Ende ist.
+    endgame::bar(ui, sim, end);
+    ui.separator();
     ui.label(RichText::new("Gemeinschaften").strong());
     let total: f64 = sim
         .galaxy
@@ -1233,6 +1259,7 @@ mod tests {
                 battles: &self.state.battles,
                 pending: &[],
                 sieges: &self.state.sieges,
+                endgame: &self.state.endgame,
                 research: &self.state.research,
                 diplomacy: &self.state.diplomacy,
                 history,

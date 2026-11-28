@@ -5,6 +5,7 @@ pub(crate) mod analysis;
 pub(crate) mod budget;
 pub(crate) mod diplomacy;
 mod economy;
+pub(crate) mod endgame;
 mod finance;
 pub(crate) mod fleets;
 pub(crate) mod format;
@@ -119,6 +120,8 @@ pub struct UiState {
     pub siege: siege::SiegeUi,
     /// Fenster „Diplomatie“ und „Analyse“ mit Wahl und Entwürfen.
     pub diplomacy: diplomacy::DiplomacyUi,
+    /// Endbild der Partie.
+    pub end: endgame::EndUi,
     /// Was aus der Gemeinschaft des Spielers geworden ist; die Kopfleiste nennt es, wenn
     /// er nur noch zusieht.
     pub player_fate: PlayerFate,
@@ -143,6 +146,7 @@ impl UiState {
         self.design_chosen = fresh.design_chosen;
         self.siege.forget_game();
         self.diplomacy.forget_game();
+        self.end.forget_game();
     }
 }
 
@@ -177,6 +181,7 @@ impl Default for UiState {
             bond_amount: 20_000.0,
             siege: siege::SiegeUi::default(),
             diplomacy: diplomacy::DiplomacyUi::default(),
+            end: endgame::EndUi::default(),
             player_fate: PlayerFate::default(),
         }
     }
@@ -202,6 +207,7 @@ pub struct SimParams<'w> {
     research: Res<'w, Research>,
     diplomacy: Res<'w, Diplomacy>,
     sieges: Res<'w, Sieges>,
+    endgame: Res<'w, Endgame>,
 }
 
 /// Was nur das Hauptmenü und die Schlachtansicht brauchen.
@@ -215,7 +221,6 @@ pub struct PracticeParams<'w> {
     watch_siege: MessageWriter<'w, WatchSiege>,
     siege_markers: Res<'w, SiegeMarkers>,
     endings: ResMut<'w, Endings>,
-    endgame: Option<Res<'w, Endgame>>,
     /// Die Belagerung, die die Orbitansicht gerade zeigt.
     watched_siege: Option<Res<'w, WatchedSiege>>,
 }
@@ -293,10 +298,16 @@ fn draw_ui(
     }
     let mut root = UiCover::root(ctx, "wurzel");
     let mut actions = Vec::new();
-    ui_state.player_fate = practice
-        .endgame
+    ui_state.player_fate = sim
         .as_ref()
-        .map_or(PlayerFate::Active, |endgame| endgame.player);
+        .map_or(PlayerFate::Active, |sim| sim.endgame.player);
+    if let Some(sim) = &sim
+        && ui_state.end.notice(sim.endgame.outcome.as_ref())
+    {
+        // Die Simulation steht ohnehin still; auch die Zeitsteuerung soll es sagen.
+        speed.paused = true;
+        ui_state.menu_open = false;
+    }
     let refs = sim.as_ref().map(|sim| SimRefs {
         data: &data,
         galaxy: &sim.galaxy,
@@ -312,6 +323,7 @@ fn draw_ui(
         research: &sim.research,
         diplomacy: &sim.diplomacy,
         sieges: &sim.sieges,
+        endgame: &sim.endgame,
         history: &history,
         pending: queue.as_deref().map_or(&[], |queue| &queue.pending),
     });
@@ -346,6 +358,10 @@ fn draw_ui(
                 }
             }
             endings::window(root.ctx(), &mut practice.endings);
+            if let Some(refs) = &refs {
+                let led = practice.endings.led();
+                endgame::end_screen(root.ctx(), refs, &mut ui_state.end, led, &mut actions);
+            }
         }
         (AppState::InGame | AppState::GameOver, Some(refs)) => {
             if let Some(text) = ui_state.siege.follow_embark(refs) {
@@ -368,6 +384,8 @@ fn draw_ui(
                 &mut actions,
             );
             endings::window(root.ctx(), &mut practice.endings);
+            let led = practice.endings.led();
+            endgame::end_screen(root.ctx(), refs, &mut ui_state.end, led, &mut actions);
         }
         (AppState::MainMenu, _) => {
             // Der Aufstellungsdialog der Gefechtsübung tritt an die Stelle des Menüs.
@@ -413,6 +431,11 @@ fn draw_ui(
                 ui_state.issuer = Some(issuer);
                 ui_state.exchange_open = true;
                 ui_state.exchange_all = true;
+            }
+            UiAction::Command(_) if sim.as_ref().is_some_and(|sim| sim.endgame.ended()) => {
+                // Nach dem Ende rechnet der Kern nicht mehr: Ein Befehl bliebe für immer
+                // vorgemerkt.
+                notice.error(endgame::ENDED_COMMANDS);
             }
             UiAction::Command(command) => {
                 if let (Some(queue), Some(sim)) = (queue.as_mut(), sim.as_ref())
