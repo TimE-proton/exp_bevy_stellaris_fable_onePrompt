@@ -1003,9 +1003,11 @@ fn start_campaign(
         .map(|mut facts| {
             // Ein Krieg mit dem Ziel der Unterwerfung sucht die Hauptwelt des Gegners.
             let owner = sit.galaxy.planet(facts.planet).owner;
-            let subjugating = owner.and_then(|owner| sit.diplomacy.war_between(id, owner)).is_some_and(
-                |war| war.attacker == id && war.aim == crate::diplomacy::WarAim::Subjugation,
-            );
+            let subjugating = owner
+                .and_then(|owner| sit.diplomacy.war_between(id, owner))
+                .is_some_and(|war| {
+                    war.attacker == id && war.aim == crate::diplomacy::WarAim::Subjugation
+                });
             if facts.capital && subjugating {
                 facts.value *= data.diplomacy.levers.aim_capital_bonus;
             }

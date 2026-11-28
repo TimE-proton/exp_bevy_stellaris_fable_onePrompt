@@ -84,8 +84,11 @@ fn the_archetypes_choose_differently_in_the_same_situation() {
         rungs: 4.0,
         ..crowded()
     };
-    let against_partner =
-        choice_probs(profile(Archetype::Cooperative), &Occasion::Opening(bound), levers);
+    let against_partner = choice_probs(
+        profile(Archetype::Cooperative),
+        &Occasion::Opening(bound),
+        levers,
+    );
     assert!(against_partner[STRIKE] < 0.05, "{against_partner:?}");
 }
 
@@ -125,15 +128,14 @@ fn an_ai_war_aim_leads_to_its_peace_terms() {
     // Nach einigen Monaten liegt der Angreifer weit vorn: Er fordert, was sein Ziel ist.
     sim.run_days(7 * DAYS_PER_MONTH);
     if diplomacy(&sim).at_war(a, b) {
-        lead(&mut sim, a, b, 0.9);
+        lead(&mut sim, a, b, 0.4);
     }
     let mut demanded = false;
     for _ in 0..(3 * DAYS_PER_MONTH) {
         sim.run_days(1);
         let diplomacy = diplomacy(&sim);
         demanded |= diplomacy.proposals.iter().any(|proposal| {
-            proposal.from == a
-                && matches!(&proposal.deal, Deal::Peace(terms) if terms.subjugate)
+            proposal.from == a && matches!(&proposal.deal, Deal::Peace(terms) if terms.subjugate)
         }) || diplomacy.history.iter().any(|record| {
             record.proposal.from == a
                 && matches!(&record.proposal.deal, Deal::Peace(terms) if terms.subjugate)
@@ -188,10 +190,7 @@ fn a_community_reduced_to_its_seat_ends_the_game_once_and_the_clock_stops() {
     let save = sim.save();
     let loaded = Headless::from_save(data().clone(), save);
     assert_eq!(loaded.outcome(), Some(outcome));
-    assert_eq!(
-        loaded.world().resource::<Endgame>().outcome,
-        Some(outcome)
-    );
+    assert_eq!(loaded.world().resource::<Endgame>().outcome, Some(outcome));
 }
 
 /// Lange Läufe ohne Drehbuch: Jede Partie endet genau einmal, innerhalb von 250 Jahren,
@@ -209,4 +208,45 @@ fn every_game_ends_once_within_250_years() {
         let (again, _, _) = run_tracked(&data, seed, 250 * DAYS_PER_YEAR, &WarScript::default());
         assert_eq!(again.hash(), sim.hash(), "Seed {seed}");
     }
+}
+
+/// Über viele Partien gemessen: Die wahre Grundhaltung prägt, was eine Gemeinschaft tut.
+/// Expansionistische erklären mehr Kriege, unterwerfen mehr und verhängen mehr Embargos
+/// als kooperative, und sie brechen nicht seltener Verträge. Braucht das Merkmal `reveal` (in
+/// `cargo test --workspace` durch `crates/headless` eingeschaltet) und dauert lange.
+#[cfg(feature = "reveal")]
+#[test]
+#[ignore]
+fn the_true_archetype_shows_in_what_a_community_does() {
+    use sim::harness::summarize;
+    let data = GameData::load_workspace().unwrap();
+    // Je Grundhaltung: Gemeinschaften, Kriege, Unterwerfungen, Embargos, Brüche.
+    let mut sums = [[0u32; 5]; 4];
+    for seed in 0..8 {
+        let (sim, violation, _) =
+            run_tracked(&data, seed, 120 * DAYS_PER_YEAR, &WarScript::default());
+        assert_eq!(violation, None, "Seed {seed}");
+        let summary = summarize(&sim);
+        for (index, archetype) in summary.archetypes.iter().enumerate() {
+            let Some(archetype) = archetype else { continue };
+            let Some(acts) = summary.diplomacy.by_polity.get(index) else {
+                continue;
+            };
+            let sum = &mut sums[archetype.index()];
+            sum[0] += 1;
+            sum[1] += acts.wars;
+            sum[2] += acts.subjugated;
+            sum[3] += acts.embargoes;
+            sum[4] += acts.breaches;
+        }
+    }
+    let per = |archetype: Archetype, column: usize| {
+        let sum = sums[archetype.index()];
+        sum[column] as f64 / sum[0].max(1) as f64
+    };
+    let (coop, exp) = (Archetype::Cooperative, Archetype::Expansionist);
+    assert!(per(exp, 1) > 2.0 * per(coop, 1), "Kriege {sums:?}");
+    assert!(per(exp, 2) > per(coop, 2), "Unterwerfungen {sums:?}");
+    assert!(per(exp, 3) > per(coop, 3), "Embargos {sums:?}");
+    assert!(per(coop, 4) <= per(exp, 4), "Brüche {sums:?}");
 }

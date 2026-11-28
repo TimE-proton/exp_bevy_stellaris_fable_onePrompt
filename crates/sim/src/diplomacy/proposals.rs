@@ -676,7 +676,8 @@ fn swap_out(succession: &mut Succession, giver: PolityId, taker: PolityId, value
         })
         .filter_map(|(id, issuer)| {
             let held = issuer.held_by(state);
-            (held > 0 && issuer.price > 0.0).then(|| (issuer.market_value(), *id, held, issuer.price))
+            (held > 0 && issuer.price > 0.0)
+                .then(|| (issuer.market_value(), *id, held, issuer.price))
         })
         .collect();
     offers.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));

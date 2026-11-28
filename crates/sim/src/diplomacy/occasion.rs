@@ -224,7 +224,9 @@ pub fn u_accept(
                 // sein, zu folgen.
                 let i_lead = picture.share_me >= picture.share_other
                     && profile.merge >= levers.merge_lead_min;
-                treaty.min(u_accept(Answering::Merge { i_lead }, picture, profile, levers) + picture.trust)
+                treaty.min(
+                    u_accept(Answering::Merge { i_lead }, picture, profile, levers) + picture.trust,
+                )
             } else {
                 treaty
             }

@@ -77,7 +77,7 @@
         // Die KI trägt selbst Bindungen an und plant Kriege (nach der Gründerzeit).
         ai_openings: true,
         // Die KI bietet im Krieg selbst Frieden an oder fordert Bedingungen. Kriege, die
-        // ein Drehbuch erklärt hat, beendet nur das Drehbuch (oder das Diktat).
+        // ein Drehbuch erklärt hat, beendet nur das Drehbuch, nicht das Diktat.
         ai_peace_offers: true,
         // Geschlossene Grenzen: Flotten brauchen fremdes Gebiet Durchfahrt (eigener
         // Verbund, Verbündete, Krieg oder gewährte Durchfahrt). Bleibt aus, bis die

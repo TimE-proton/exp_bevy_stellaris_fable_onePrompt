@@ -11,7 +11,8 @@ use sim::diplomacy::Diplomacy;
 use sim::economy::{Claim, Economy};
 use sim::fleet::{Battles, Fleets};
 use sim::harness::{
-    Headless, ScriptedAct, ScriptedEvent, WarScript, check_invariants, run_scripted, summarize,
+    Headless, ScriptedAct, ScriptedEvent, WarScript, check_invariants, nearest_neighbour,
+    run_scripted, summarize,
 };
 use sim::ids::{FleetId, PolityId, ShipId};
 use sim::state::{SaveGame, SimConfig, money_drift};
@@ -550,9 +551,24 @@ fn wars_led_by_the_ai_do_not_repeat_the_same_empty_battle_or_sortie() {
     for seed in [13, 20] {
         let script = border_war(25, 45);
         let mut sim = Headless::new(data().clone(), SimConfig { seed, player: None });
+        script.run_until(&mut sim, 25 * DAYS_PER_YEAR, false);
+        // Nur die Gefechte der beiden Kriegsparteien: Nach der Gründerzeit führen auch
+        // andere Gemeinschaften eigene Kriege.
+        let neighbour = nearest_neighbour(sim.galaxy(), sim.polities(), PolityId(0)).unwrap();
         script.run_until(&mut sim, 46 * DAYS_PER_YEAR, false);
         assert_eq!(check_invariants(sim.world()), Ok(()), "Seed {seed}");
-        let reports = &sim.world().resource::<Battles>().reports;
+        let reports: Vec<_> = sim
+            .world()
+            .resource::<Battles>()
+            .reports
+            .iter()
+            .filter(|report| {
+                report
+                    .sides
+                    .iter()
+                    .all(|side| side.owner == PolityId(0) || side.owner == neighbour)
+            })
+            .collect();
         // Gefechte, in denen niemand etwas verlor: Eine Seite wich der anderen nur aus.
         let empty = reports
             .iter()

@@ -113,12 +113,7 @@ fn diplomatic_month(
     mut ai: ResMut<AiState>,
     mut queue: ResMut<CommandQueue>,
 ) {
-    super::diplomat::diplomatic_month(
-        &view.ground(config.seed),
-        &config,
-        &mut ai,
-        &mut queue,
-    );
+    super::diplomat::diplomatic_month(&view.ground(config.seed), &config, &mut ai, &mut queue);
 }
 
 /// Monatsbeginn: Forschungspolitik, Rüstung und Stilllegung ([`plan_month`]).

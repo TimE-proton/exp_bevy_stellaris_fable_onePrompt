@@ -236,7 +236,7 @@ pub struct AiState {
     #[serde(default)]
     pub minds: mind::Minds,
     /// Kriege (Paare, kleinere Nummer zuerst), die ein Drehbuch erklärt hat: Sie beendet
-    /// nur das Drehbuch oder das Diktat, die KI bietet darin keinen Frieden an.
+    /// nur das Drehbuch (kein Diktat), die KI bietet darin keinen Frieden an.
     #[serde(default)]
     pub scripted_wars: BTreeSet<(PolityId, PolityId)>,
     /// Gemeinschaften, deren Diplomatie ein Drehbuch führt (ein Spieler nach Drehbuch): Die

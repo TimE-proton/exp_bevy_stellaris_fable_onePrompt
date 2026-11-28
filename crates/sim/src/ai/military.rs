@@ -354,9 +354,8 @@ pub fn plan_month(
         } else {
             1.0
         };
-        let share =
-            (levers.peace_share * arming * (1.0 + levers.threat_gain * excess) * war)
-                .min(levers.max_share);
+        let share = (levers.peace_share * arming * (1.0 + levers.threat_gain * excess) * war)
+            .min(levers.max_share);
         // Im Frieden urteilt die Rüstung erst über ein ganzes Jahr: Die ersten Monate
         // einer jungen Gemeinschaft sagen wenig darüber, was sie auf Dauer trägt.
         let months_needed = if at_war {

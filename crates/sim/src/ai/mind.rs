@@ -183,7 +183,12 @@ impl Minds {
             .copied()
     }
 
-    pub(in crate::ai) fn set_plan(&mut self, polity: PolityId, other: PolityId, plan: Option<Plan>) {
+    pub(in crate::ai) fn set_plan(
+        &mut self,
+        polity: PolityId,
+        other: PolityId,
+        plan: Option<Plan>,
+    ) {
         let Some(mind) = self.list.get_mut(polity.index()) else {
             return;
         };
@@ -212,11 +217,7 @@ impl Minds {
             .sum::<f32>()
             / archetypes.len().max(1) as f32;
         let own = profile.arm0 + profile.arm1 * threat;
-        if mean > 0.0 {
-            (own / mean) as f64
-        } else {
-            1.0
-        }
+        if mean > 0.0 { (own / mean) as f64 } else { 1.0 }
     }
 
     /// Rüstet die Gemeinschaft für einen Schlag (ein Plan zum Zuschlagen besteht)?
@@ -261,28 +262,30 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_archetype_anchors_one_of_four_communities() {
+    fn each_community_draws_its_anchor_and_galaxies_differ() {
         let data = GameData::load_workspace().unwrap();
-        for seed in 0..5 {
-            let minds = Minds::deal(&data, seed, 8);
-            let mut seen = [0; 4];
-            for k in 0..8 {
+        let mut seen = [0; 4];
+        let mut mixes = std::collections::BTreeSet::new();
+        for seed in 0..32 {
+            let minds = Minds::deal(&data, seed, 6);
+            // Gleich gerechnet, gleich gezogen.
+            assert_eq!(minds, Minds::deal(&data, seed, 6));
+            let mut mix = [0; 4];
+            for k in 0..6 {
                 let weights = minds.weights(PolityId(k));
                 assert!((weights.iter().sum::<f32>() - 1.0).abs() < 1e-5);
                 let main = (0..4)
                     .max_by(|a, b| weights[*a].total_cmp(&weights[*b]))
                     .unwrap();
+                assert!((weights[main] - data.diplomacy.levers.anchor_main).abs() < 1e-5);
                 seen[main] += 1;
-                // Gemeinschaft k und k+4 teilen den Anker.
-                if k >= 4 {
-                    assert_eq!(
-                        minds.list[k as usize].anchor,
-                        minds.list[k as usize - 4].anchor
-                    );
-                }
+                mix[main] += 1;
             }
-            assert_eq!(seen, [2; 4]);
+            mixes.insert(mix);
         }
+        // Jede Grundhaltung kommt vor, und die Galaxien sind verschieden gemischt.
+        assert!(seen.iter().all(|count| *count >= 20), "{seen:?}");
+        assert!(mixes.len() >= 10, "{mixes:?}");
     }
 
     #[test]

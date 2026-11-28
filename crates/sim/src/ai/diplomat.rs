@@ -39,8 +39,7 @@ use crate::diplomacy::occasion::{
 };
 use crate::diplomacy::sight::{Ground, Perspective};
 use crate::diplomacy::{
-    Deal, Diplomacy, PeaceTerms, TreatyKind, WarAim, choice_probs, pair, proposals, treaties,
-    war,
+    Deal, Diplomacy, PeaceTerms, TreatyKind, WarAim, choice_probs, pair, proposals, treaties, war,
 };
 use crate::ids::{IssuerId, PolityId};
 use crate::rng::{Domain, Rng};
@@ -71,7 +70,13 @@ fn led_by_ai(config: &SimConfig, ai: &AiState, ground: &Ground, polity: PolityId
 }
 
 /// Kann `from` diesen Vorschlag jetzt machen (nichts Gleiches offen, keine Sperre)?
-pub(crate) fn may_propose(diplomacy: &Diplomacy, from: PolityId, to: PolityId, deal: &Deal, day: u64) -> bool {
+pub(crate) fn may_propose(
+    diplomacy: &Diplomacy,
+    from: PolityId,
+    to: PolityId,
+    deal: &Deal,
+    day: u64,
+) -> bool {
     let code = deal.code();
     !diplomacy
         .proposals_between(from, to)
@@ -322,8 +327,12 @@ fn lead_community(
             // Verbindung gibt (`merge_lead_min`), wächst lieber durch Unterwerfung.
             let picture = ground.picture(Perspective::Own, me, other);
             if profile.merge >= levers.merge_lead_min
-                && u_accept(Answering::Merge { i_lead: true }, &picture, &profile, levers)
-                    >= levers.act
+                && u_accept(
+                    Answering::Merge { i_lead: true },
+                    &picture,
+                    &profile,
+                    levers,
+                ) >= levers.act
             {
                 offer(ground, queue, me, other, Deal::Merge { lead: me });
                 continue;
@@ -508,10 +517,7 @@ fn pursue_strike(
     push(
         queue,
         me,
-        SimCommand::DeclareWarWithAim {
-            target: other,
-            aim,
-        },
+        SimCommand::DeclareWarWithAim { target: other, aim },
     );
     ai.minds.set_plan(me, other, None);
 }
@@ -536,7 +542,10 @@ pub(crate) fn swap_deal(ground: &Ground, a: PolityId, b: PolityId) -> Option<Dea
     if !ground.diplomacy.has_treaty(a, b, TreatyKind::Investment) {
         return None;
     }
-    let tie = ground.diplomacy.relation(a, b).map_or(0.0, |relation| relation.tie);
+    let tie = ground
+        .diplomacy
+        .relation(a, b)
+        .map_or(0.0, |relation| relation.tie);
     if tie >= levers.merge_tie * 1.2 {
         return None;
     }

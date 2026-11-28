@@ -309,7 +309,10 @@ impl DiplomacyData {
                 return Err(invalid(format!("{name} muss zwischen 0 und 1 liegen")));
             }
         }
-        if levers.anchor_draw.iter().any(|w| !w.is_finite() || *w < 0.0)
+        if levers
+            .anchor_draw
+            .iter()
+            .any(|w| !w.is_finite() || *w < 0.0)
             || levers.anchor_draw.iter().sum::<f32>() <= 0.0
         {
             return Err(invalid(
@@ -350,7 +353,8 @@ impl DiplomacyData {
         }
         if !(0.0..=1.0).contains(&levers.strike_win)
             || !(0.0..=1.0).contains(&levers.want_boldness)
-            || !(levers.crowding_years > 0.0)
+            || levers.crowding_years.is_nan()
+            || levers.crowding_years <= 0.0
             || levers.crowding_weight < 0.0
             || levers.scarcity_weight < 0.0
             || !(0.0..=1.0).contains(&levers.swap_tranche)

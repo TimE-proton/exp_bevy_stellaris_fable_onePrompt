@@ -974,7 +974,9 @@ impl WarScript {
             }
             ScriptedAct::Mode { who, mode } => sim.set_military_mode(*who, *mode),
             ScriptedAct::Player { who, .. } => player::take_over(sim, *who),
-            ScriptedAct::Command { a } => sim.set_military_mode(Some(*a), MilitaryMode::PassiveFleet),
+            ScriptedAct::Command { a } => {
+                sim.set_military_mode(Some(*a), MilitaryMode::PassiveFleet)
+            }
             ScriptedAct::NeighbourMode { of, mode } => {
                 if let Some(neighbour) = nearest_neighbour(sim.galaxy(), sim.polities(), *of) {
                     sim.set_military_mode(Some(neighbour), *mode);

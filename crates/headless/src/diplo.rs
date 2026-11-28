@@ -18,8 +18,12 @@ fn median(values: &mut [u64]) -> Option<u64> {
 /// Tabellen der Diplomatie und der Enden.
 pub fn print(runs: &[RunSummary], years: u64) {
     println!();
-    println!("Diplomatie je Lauf (Verträge H/N/F/I/V/U, Kriege begrenzt/Unterwerfung, Frieden ohne/Tribut/Unterwerfung/Diktat/Befehl):");
-    print!("  Seed  Verträge          Kriege  Frieden        Brüche Künd. Embargo Vereinig. Schutz Unterw.  Treffer öff.   souverän");
+    println!(
+        "Diplomatie je Lauf (Verträge H/N/F/I/V/U, Kriege begrenzt/Unterwerfung, Frieden ohne/Tribut/Unterwerfung/Diktat/Befehl):"
+    );
+    print!(
+        "  Seed  Verträge          Kriege  Frieden        Brüche Künd. Embargo Vereinig. Schutz Unterw.  Treffer öff.   souverän"
+    );
     for year in MARK_YEARS.iter().filter(|year| **year <= years) {
         print!(" J{year:<3}");
     }
@@ -39,7 +43,10 @@ pub fn print(runs: &[RunSummary], years: u64) {
             .collect::<Vec<_>>()
             .join("/");
         let percent = |share: Option<f64>| {
-            share.map_or_else(|| "  –".to_string(), |share| format!("{:>3.0}", 100.0 * share))
+            share.map_or_else(
+                || "  –".to_string(),
+                |share| format!("{:>3.0}", 100.0 * share),
+            )
         };
         print!(
             "  {:>4}  {:<17} {:>2}/{:<3}  {:<13} {:>6} {:>5} {:>7} {:>9} {:>6} {:>7}  {:>5} % {:>3} %  ",
@@ -95,7 +102,9 @@ pub fn print(runs: &[RunSummary], years: u64) {
         count(Ending::Extinction),
         ended
             .iter()
-            .filter(|run| run.outcome.is_some_and(|outcome| outcome.survivor.is_none()))
+            .filter(|run| run
+                .outcome
+                .is_some_and(|outcome| outcome.survivor.is_none()))
             .count(),
         earliest.map_or("–".into(), |year| year.to_string()),
         middle.map_or("–".into(), |year| year.to_string()),
@@ -130,7 +139,12 @@ pub fn print(runs: &[RunSummary], years: u64) {
             let Some(archetype) = archetype else {
                 continue;
             };
-            let actor = run.diplomacy.by_polity.get(index).copied().unwrap_or_default();
+            let actor = run
+                .diplomacy
+                .by_polity
+                .get(index)
+                .copied()
+                .unwrap_or_default();
             let row = &mut rows[archetype.index()];
             members[archetype.index()] += 1;
             for (slot, value) in row.iter_mut().zip([
@@ -211,7 +225,9 @@ fn ending_short(run: &RunSummary) -> Option<String> {
                 .get(survivor.index())
                 .copied()
                 .flatten()
-                .map_or(String::new(), |archetype| format!(", {}", archetype.label()));
+                .map_or(String::new(), |archetype| {
+                    format!(", {}", archetype.label())
+                });
             Some(format!("{name}{archetype}"))
         })
         .unwrap_or_else(|| "niemand".into());

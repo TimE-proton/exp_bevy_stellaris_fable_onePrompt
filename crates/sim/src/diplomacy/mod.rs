@@ -894,7 +894,8 @@ fn monthly_survey(
     );
 }
 
-/// Monatsbeginn: Kriege, die von selbst enden ([`war::diktat`]).
+/// Monatsbeginn: Kriege, die von selbst enden ([`war::diktat`]); nicht die eines
+/// Drehbuchs.
 fn settle_wars(
     clock: Res<crate::clock::SimClock>,
     mut params: crate::polity::succession::SuccessionParams,
@@ -907,6 +908,10 @@ fn settle_wars(
         let Some(known) = succession.diplomacy.war_between(a, b).cloned() else {
             continue;
         };
+        // Einen Krieg, den ein Drehbuch erklärt hat, beendet nur das Drehbuch.
+        if succession.ai.scripted_wars.contains(&pair(a, b)) {
+            continue;
+        }
         let wear = [
             war::weariness(succession.finance, a),
             war::weariness(succession.finance, b),
