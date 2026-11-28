@@ -1313,9 +1313,13 @@ Jahre) und je wahrer Grundhaltung, und schreibt all das in die CSV (`ending`,
 
 Welches Ende eine Partie nimmt, folgt aus der Mischung der Haltungen: Wo Kooperative den
 Ton angeben, wachsen Verbünde durch Vereinigung zusammen; wo Expansionistische und
-Misstrauische überwiegen, wiegt die Eroberung schwerer. Ohne Spieler über 32 Seeds und
-250 Jahre (`cargo sweep --seeds 0..32 --years 250`) endet jede Partie, etwa zur Hälfte
-in jedem der beiden Enden, frühestens um das Jahr 75.
+Misstrauische überwiegen, wiegt die Eroberung schwerer. Gemessen über 16 Seeds und 250
+Jahre (`cargo sweep --seeds 0..16 --years 250`): Ohne Spieler endet jede Partie
+(Metamorphose 5, Auslöschung 11, zwischen den Jahren 75 und 155, im Median 104), ebenso
+mit jedem der drei Spieler nach Drehbuch (`--preset diplomat`, `eroberer`,
+`verweigerer`: je 16 von 16, spätestens im Jahr 169). Der Spieler nach Drehbuch
+überdauert als Diplomat in 4, als Eroberer in 1 und als Verweigerer in 4 der 16
+Partien.
 
 ## Stand
 
