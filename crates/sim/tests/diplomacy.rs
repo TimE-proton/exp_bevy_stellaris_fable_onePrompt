@@ -382,7 +382,7 @@ fn peace_terms_follow_the_lead() {
     // Der Tribut geht aus der Kasse von B in die von A, in voller Höhe, sonst bewegt sich
     // nichts.
     let moved = tribute_month(&sim);
-    let due = levy(&sim, b, tribute.share as f64);
+    let due = levy(&sim, b, tribute.share);
     assert!(due > 0, "B hat Einnahmen und zahlt");
     assert_eq!(moved[b.index()], -due);
     assert_eq!(moved[a.index()], due);
@@ -443,7 +443,7 @@ fn subjugation_and_protection_make_wards() {
     // Der Vasall zahlt seinem Herrn den Anteil `vassal_tribute` seiner Einnahmen.
     let levers = &data().diplomacy.levers;
     let moved = tribute_month(&sim);
-    let due = levy(&sim, b, levers.vassal_tribute as f64);
+    let due = levy(&sim, b, levers.vassal_tribute);
     assert!(due > 0, "der Vasall hat Einnahmen und zahlt");
     assert_eq!(moved[b.index()], -due);
     assert_eq!(moved[a.index()], due);
@@ -462,8 +462,8 @@ fn subjugation_and_protection_make_wards() {
     // Beide Schützlinge zahlen ihr Haupt: der Vasall mehr, der Schutzbefohlene den
     // kleineren Anteil `protectorate_tribute`.
     let moved = tribute_month(&sim);
-    let vassal = levy(&sim, b, levers.vassal_tribute as f64);
-    let ward = levy(&sim, other, levers.protectorate_tribute as f64);
+    let vassal = levy(&sim, b, levers.vassal_tribute);
+    let ward = levy(&sim, other, levers.protectorate_tribute);
     assert!(ward > 0, "der Schutzbefohlene hat Einnahmen und zahlt");
     assert_eq!(moved[b.index()], -vassal);
     assert_eq!(moved[other.index()], -ward);
