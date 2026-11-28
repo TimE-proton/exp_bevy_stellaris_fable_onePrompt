@@ -464,7 +464,13 @@ pub fn peace_stakes(
             .sum();
         let tribute = f32::from(terms.tribute_years) / f32::from(levers.terms_years.max(1))
             * (levers.reparations as f32 * 3.0);
-        (ceded / population) as f32 + tribute + if terms.subjugate { 1.5 } else { 0.0 }
+        (ceded / population) as f32
+            + tribute
+            + if terms.subjugate {
+                levers.subjugation_cost
+            } else {
+                0.0
+            }
     };
     match terms.yielder.filter(|_| !terms.is_white()) {
         None => Answering::Peace {

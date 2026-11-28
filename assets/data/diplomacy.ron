@@ -61,6 +61,9 @@
         terms_years: 10,
         terms_tribute: 20.0,
         terms_subjugate: 40.0,
+        // Was die Unterwerfung den Unterlegenen in der Abwägung kostet (Anteil seiner
+        // Bevölkerung): Wer weit zurückliegt und müde ist, fügt sich.
+        subjugation_cost: 1.5,
         max_cede: 3,
         // Frist eines Krieges: Danach diktiert der Vorsprung den Frieden (über 15 Jahre,
         // damit die Kriege des Drehbuchs „feldzug“ ihr Ende nach Plan erreichen).

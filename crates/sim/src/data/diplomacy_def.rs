@@ -191,6 +191,9 @@ pub struct DiplomacyLevers {
     /// In der Not sinkt die geringste Siegaussicht bis auf (1 − `want_boldness`) ihres
     /// Werts: Wer nicht mehr wachsen kann, wagt mehr.
     pub want_boldness: f32,
+    /// Was die Unterwerfung dem Unterlegenen in der Abwägung eines Friedens kostet, in
+    /// Anteilen seiner Bevölkerung.
+    pub subjugation_cost: f32,
     /// Rüstungsfaktor, solange ein Plan zum Zuschlagen besteht.
     pub mobilize_factor: f64,
     /// Enge: Nach so vielen Jahren ohne besiedelbare Welt ist die Not ganz da; ihr Gewicht
@@ -353,6 +356,8 @@ impl DiplomacyData {
         }
         if !(0.0..=1.0).contains(&levers.strike_win)
             || !(0.0..=1.0).contains(&levers.want_boldness)
+            || levers.subjugation_cost.is_nan()
+            || levers.subjugation_cost < 0.0
             || levers.crowding_years.is_nan()
             || levers.crowding_years <= 0.0
             || levers.crowding_weight < 0.0
