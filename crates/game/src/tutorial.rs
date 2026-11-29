@@ -34,6 +34,10 @@ pub const SEED: u64 = 21;
 pub const TITLE: &str = "Einführung";
 pub const SKIP: &str = "Überspringen";
 pub const END: &str = "Einführung beenden";
+/// Rückfrage nach „Einführung beenden“: Beenden lässt sich nicht zurücknehmen.
+pub const END_ASK: &str = "Einführung wirklich beenden?";
+pub const END_YES: &str = "Ja, beenden";
+pub const END_NO: &str = "Nein, weiter";
 pub const HIDE: &str = "Ausblenden";
 /// Knopf im Hilfefenster, solange der Begleiter ausgeblendet ist.
 pub const SHOW: &str = "Einführung zeigen";
@@ -54,6 +58,8 @@ pub enum Goal {
     PriceChart,
     ProductionTab,
     ChainsOpen,
+    FreeWorld,
+    Colony,
     TimeRuns,
     DaysPassed,
     TechOpen,
@@ -79,7 +85,7 @@ pub struct Step {
     pub pauses: bool,
 }
 
-pub const STEPS: [Step; 11] = [
+pub const STEPS: [Step; 12] = [
     Step {
         title: "Die Karte",
         text: "Die Galaxie ist ein Netz aus Sternsystemen und Routen. Wer die Wege kennt, sieht, \
@@ -96,8 +102,8 @@ pub const STEPS: [Step; 11] = [
         title: "Die eigene Welt",
         text: "Alles beginnt auf einer einzigen Welt. Die Übersicht links zeigt, wie viele \
                Menschen sie trägt und welche Vorkommen in ihrem Boden liegen; daraus entstehen \
-               die Güter Ihrer Wirtschaft. Ein Klick rechts auf den Namen Ihrer Gemeinschaft \
-               führt nach Hause.",
+               die Güter Ihrer Wirtschaft. Ein Klick auf den Namen Ihrer Gemeinschaft in der \
+               Liste rechts führt nach Hause.",
         goals: &[(Goal::OwnWorld, "eigene Welt in der Übersicht gewählt")],
         pauses: true,
     },
@@ -129,6 +135,18 @@ pub const STEPS: [Step; 11] = [
                 "Reiter „Produktion“ einer eigenen Welt",
             ),
             (Goal::ChainsOpen, "Fenster „Ketten“ geöffnet"),
+        ],
+        pauses: true,
+    },
+    Step {
+        title: "Eine neue Welt",
+        text: "Gewachsen wird vor allem durch Kolonien: Jede bringt Menschen, Vorkommen und \
+               Steuern. Wählen Sie eine freie Welt im eigenen oder einem Nachbarsystem und \
+               drücken Sie in ihrer Übersicht „Kolonie gründen“. Die Siedler kommen von der \
+               Hauptwelt, die Gründung bezahlt der Staat.",
+        goals: &[
+            (Goal::FreeWorld, "eine freie Welt in der Übersicht gewählt"),
+            (Goal::Colony, "„Kolonie gründen“ gedrückt"),
         ],
         pauses: true,
     },
@@ -248,6 +266,7 @@ enum Sent {
     Research,
     Fleet,
     Proposal,
+    Claim,
 }
 
 /// Wie die Oberfläche aussah, als der Schritt begann.
@@ -273,6 +292,8 @@ pub struct Seen {
     pub picked: bool,
     /// Die Welt, die die linke Tafel zeigt, gehört dem Spieler.
     pub own_world: bool,
+    /// Die Welt, die die linke Tafel zeigt, gehört niemandem.
+    pub free_world: bool,
     pub tab: LeftTab,
     pub chart: Vec<bool>,
     pub chains: bool,
@@ -317,6 +338,8 @@ pub struct TutorialUi {
     sent: Vec<Sent>,
     /// Verbleibende Sekunden, die ein erfüllter Schritt noch abgehakt stehen bleibt.
     cheer: Option<f32>,
+    /// „Einführung beenden“ wurde gedrückt; der Begleiter fragt nach.
+    pub confirm_end: bool,
 }
 
 /// Bittet die Oberfläche, eine Einführung aufzunehmen, sobald die Partie steht: neu begonnen
@@ -389,6 +412,7 @@ impl TutorialUi {
             | SimCommand::BuildClass { .. }
             | SimCommand::MoveFleet { .. } => Sent::Fleet,
             SimCommand::Propose { .. } => Sent::Proposal,
+            SimCommand::ClaimPlanet { .. } => Sent::Claim,
             _ => return,
         };
         if !self.sent.contains(&sent) {
@@ -414,6 +438,8 @@ impl TutorialUi {
                 .is_some_and(|chart| *chart != seen.chart),
             Goal::ProductionTab => seen.tab == LeftTab::Production && seen.own_world,
             Goal::ChainsOpen => seen.chains,
+            Goal::FreeWorld => seen.tab == LeftTab::Overview && seen.free_world,
+            Goal::Colony => self.sent.contains(&Sent::Claim),
             Goal::TimeRuns => !seen.paused,
             Goal::DaysPassed => seen.day >= base.day + DAYS_TO_PASS,
             Goal::TechOpen => seen.tech,
@@ -478,12 +504,14 @@ impl TutorialUi {
                 self.cheer = None;
                 // Der nächste Schritt beginnt im selben Frame: Hält er die Zeit an, steht sie,
                 // sobald er zu sehen ist.
-                return self.observe(seen, 0.0) || pause;
+                return self.observe(seen, 0.0) || (pause && self.open);
             } else {
                 self.cheer = Some(left.max(0.0));
             }
         }
-        pause
+        // Ausgeblendet hält der Begleiter nichts an: Der Spieler sähe nicht, warum die Zeit
+        // steht. Die Schritte haken sich trotzdem weiter ab.
+        pause && self.open
     }
 }
 
@@ -531,21 +559,24 @@ fn track(
         Projection::Orthographic(ortho) => ortho.scale,
         _ => 1.0,
     };
-    let own_world = selection.system.is_some_and(|system| {
+    // Die Welt, die die linke Tafel zeigt.
+    let shown = selection.system.and_then(|system| {
         let planets = &galaxy.system(system).planets;
         selection
             .planet
             .filter(|planet| planets.contains(planet))
             .or(planets.first().copied())
-            .is_some_and(|planet| {
-                config.player.is_some() && galaxy.planet(planet).owner == config.player
-            })
     });
+    let own_world = shown.is_some_and(|planet| {
+        config.player.is_some() && galaxy.planet(planet).owner == config.player
+    });
+    let free_world = shown.is_some_and(|planet| galaxy.planet(planet).owner.is_none());
     let seen = Seen {
         camera: (transform.translation.truncate(), scale),
         system: selection.system,
         picked: selection.is_changed(),
         own_world,
+        free_world,
         tab: ui_state.tab,
         chart: ui_state.chart_goods.clone(),
         chains: ui_state.chains_open,
@@ -565,6 +596,8 @@ fn track(
 }
 
 const DONE_COLOR: Color32 = Color32::from_rgb(120, 200, 130);
+/// Ring eines übersprungenen Schritts: deutlich heller als die offenen Punkte.
+const SKIPPED_COLOR: Color32 = Color32::from_rgb(160, 166, 178);
 
 /// Der Begleiter, unten in der rechten Tafel.
 pub fn guide(ui: &mut egui::Ui, tutorial: &mut TutorialUi) {
@@ -625,11 +658,22 @@ pub fn guide(ui: &mut egui::Ui, tutorial: &mut TutorialUi) {
         };
         ui.add(egui::Label::new(RichText::new(format!("{sign} {label}")).color(color)).wrap());
     }
+    if tutorial.confirm_end {
+        end_question(ui, tutorial);
+        ui.add_space(4.0);
+        return;
+    }
     ui.horizontal(|ui| {
+        // Beide Knöpfe behalten ihren Platz, auch während „Geschafft!“ steht: Ein Klick auf
+        // „Überspringen“ im Augenblick, in dem ein Schritt erfüllt ist, trifft nie „Beenden“.
+        let slot = egui::vec2(SKIP_WIDTH, ui.spacing().interact_size.y);
         if tutorial.cheering() {
-            ui.label(RichText::new("Geschafft!").color(DONE_COLOR).strong());
+            ui.add_sized(
+                slot,
+                egui::Label::new(RichText::new("Geschafft!").color(DONE_COLOR).strong()),
+            );
         } else if ui
-            .small_button(SKIP)
+            .add_sized(slot, egui::Button::new(SKIP).small())
             .on_hover_text("Lässt diesen Schritt aus und geht zum nächsten.")
             .clicked()
         {
@@ -638,18 +682,42 @@ pub fn guide(ui: &mut egui::Ui, tutorial: &mut TutorialUi) {
         if ui
             .small_button(END)
             .on_hover_text(
-                "Beendet die Einführung. Die Partie läuft als gewöhnliche weiter; eine neue \
-                 Einführung beginnt im Hauptmenü.",
+                "Beendet die Einführung nach einer Rückfrage. Die Partie läuft als gewöhnliche \
+                 weiter; eine neue Einführung beginnt im Hauptmenü.",
             )
             .clicked()
         {
-            tutorial.end();
+            tutorial.confirm_end = true;
         }
     });
     ui.add_space(4.0);
 }
 
-/// Je Schritt ein Punkt: grün erledigt, grau übersprungen, gelb an der Reihe.
+/// Breite des Platzes für „Überspringen“ und „Geschafft!“.
+const SKIP_WIDTH: f32 = 96.0;
+
+/// Rückfrage, ehe die Einführung endet: Zurück geht es nur mit einer neuen Partie.
+fn end_question(ui: &mut egui::Ui, tutorial: &mut TutorialUi) {
+    ui.add(egui::Label::new(RichText::new(END_ASK).strong().color(ACCENT)).wrap());
+    ui.add(
+        egui::Label::new(detail(
+            "Der Begleiter kommt in dieser Partie nicht zurück. „Ausblenden“ nimmt ihn nur \
+             aus der Tafel.",
+        ))
+        .wrap(),
+    );
+    ui.horizontal(|ui| {
+        if ui.small_button(END_YES).clicked() {
+            tutorial.end();
+        }
+        if ui.small_button(END_NO).clicked() {
+            tutorial.confirm_end = false;
+        }
+    });
+}
+
+/// Je Schritt ein Punkt: grün erledigt, gelb an der Reihe, dunkel noch offen; ein
+/// übersprungener Schritt ist ein heller grauer Ring.
 fn progress(ui: &mut egui::Ui, tutorial: &TutorialUi) {
     let current = tutorial.current();
     ui.horizontal(|ui| {
@@ -657,13 +725,23 @@ fn progress(ui: &mut egui::Ui, tutorial: &TutorialUi) {
         for (index, (mark, step)) in tutorial.marks.iter().zip(&STEPS).enumerate() {
             let (rect, response) =
                 ui.allocate_exact_size(egui::vec2(10.0, 10.0), egui::Sense::hover());
-            let color = match mark {
-                Mark::Done => DONE_COLOR,
-                Mark::Skipped => Color32::from_rgb(90, 96, 108),
-                Mark::Open if current == Some(index) => ACCENT,
-                Mark::Open => Color32::from_rgb(55, 60, 72),
-            };
-            ui.painter().circle_filled(rect.center(), 4.0, color);
+            match mark {
+                Mark::Skipped => {
+                    ui.painter().circle_stroke(
+                        rect.center(),
+                        3.5,
+                        egui::Stroke::new(1.5, SKIPPED_COLOR),
+                    );
+                }
+                _ => {
+                    let color = match mark {
+                        Mark::Done => DONE_COLOR,
+                        Mark::Open if current == Some(index) => ACCENT,
+                        _ => Color32::from_rgb(55, 60, 72),
+                    };
+                    ui.painter().circle_filled(rect.center(), 4.0, color);
+                }
+            }
             let state = match mark {
                 Mark::Done => "erledigt",
                 Mark::Skipped => "übersprungen",
@@ -749,13 +827,13 @@ mod tests {
     fn commands_count_from_the_start_of_the_tutorial() {
         let mut tutorial = TutorialUi::fresh();
         tutorial.note_command(&SimCommand::SetResearchTarget { tech: Some(1) });
-        for step in 0..5 {
+        for step in 0..6 {
             tutorial.marks[step] = Mark::Skipped;
         }
         let mut now = seen();
         now.tech = true;
         settle(&mut tutorial, &now);
-        assert_eq!(tutorial.marks[5], Mark::Done);
+        assert_eq!(tutorial.marks[6], Mark::Done);
         // Ohne laufende Einführung merkt sie sich nichts.
         let mut idle = TutorialUi::default();
         idle.note_command(&SimCommand::SetResearchTarget { tech: Some(1) });
@@ -768,7 +846,7 @@ mod tests {
         tutorial.marks[0] = Mark::Done;
         tutorial.marks[1] = Mark::Skipped;
         let text = tutorial.marks_text().expect("läuft");
-        assert_eq!(text, "euooooooooo");
+        assert_eq!(text, "euoooooooooo");
         let back = TutorialUi::from_marks(&text);
         assert_eq!(back.marks, tutorial.marks);
         assert!(back.shown());
@@ -779,7 +857,7 @@ mod tests {
     #[test]
     fn the_time_step_lets_time_run_and_the_next_one_stops_it() {
         let mut tutorial = TutorialUi::fresh();
-        for step in 0..4 {
+        for step in 0..5 {
             tutorial.marks[step] = Mark::Skipped;
         }
         let mut now = seen();
@@ -788,14 +866,64 @@ mod tests {
         now.paused = false;
         now.day = 14;
         settle(&mut tutorial, &now);
-        assert_eq!(tutorial.current(), Some(4), "erst vier Tage");
+        assert_eq!(tutorial.current(), Some(5), "erst vier Tage");
         now.day = 15;
         for _ in 0..150 {
             if tutorial.observe(&now, 0.02) {
                 break;
             }
         }
-        assert_eq!(tutorial.current(), Some(5), "Forschung ist an der Reihe");
+        assert_eq!(tutorial.current(), Some(6), "Forschung ist an der Reihe");
+    }
+
+    /// Ausgeblendet hält der Begleiter die Zeit nie an; seine Schritte gehen trotzdem weiter.
+    #[test]
+    fn a_hidden_guide_never_stops_the_time() {
+        let mut tutorial = TutorialUi::fresh();
+        for step in 0..5 {
+            tutorial.marks[step] = Mark::Skipped;
+        }
+        tutorial.open = false;
+        let mut now = seen();
+        now.day = 10;
+        tutorial.observe(&now, 0.02);
+        now.paused = false;
+        now.day = 15;
+        let mut paused = false;
+        for _ in 0..150 {
+            paused |= tutorial.observe(&now, 0.02);
+        }
+        assert_eq!(tutorial.current(), Some(6), "„Die Zeit“ ist erledigt");
+        assert!(!paused, "„Forschung“ begann, ohne die Zeit anzuhalten");
+        // Wieder eingeblendet hält der nächste Schritt, der es will, sie wieder an.
+        tutorial.open = true;
+        now.tech = true;
+        tutorial.note_command(&SimCommand::SetResearchTarget { tech: Some(1) });
+        let mut paused = false;
+        for _ in 0..150 {
+            paused |= tutorial.observe(&now, 0.02);
+        }
+        assert_eq!(tutorial.current(), Some(7));
+        assert!(paused, "„Flotten“ hält die Zeit an");
+    }
+
+    #[test]
+    fn the_colony_step_wants_a_free_world_and_a_founding() {
+        let mut tutorial = TutorialUi::fresh();
+        for step in 0..4 {
+            tutorial.marks[step] = Mark::Skipped;
+        }
+        assert_eq!(STEPS[4].title, "Eine neue Welt");
+        let mut now = seen();
+        now.free_world = true;
+        settle(&mut tutorial, &now);
+        assert!(tutorial.ticked(Goal::FreeWorld));
+        assert_eq!(tutorial.current(), Some(4), "gegründet ist noch nichts");
+        tutorial.note_command(&SimCommand::ClaimPlanet {
+            planet: sim::ids::PlanetId(7),
+        });
+        settle(&mut tutorial, &now);
+        assert_eq!(tutorial.marks[4], Mark::Done);
     }
 
     #[test]

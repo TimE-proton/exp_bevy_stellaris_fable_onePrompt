@@ -142,7 +142,11 @@ impl SaveEntry {
             .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0, |elapsed| elapsed.as_secs());
         let (meta, problem) = match SaveHeader::read(&path) {
-            Ok(header) => (header.meta, incompatibility(header.format)),
+            Ok(header) => {
+                let problem = incompatibility(header.format)
+                    .or_else(|| (!complete(&path)).then(|| DAMAGED.to_string()));
+                (header.meta, problem)
+            }
             Err(_) => (None, Some(UNREADABLE.to_string())),
         };
         let saved_at = meta
@@ -175,6 +179,30 @@ impl SaveEntry {
 }
 
 pub const UNREADABLE: &str = "Datei unlesbar oder kein Spielstand";
+/// Kopf in Ordnung, der Rest nicht: abgeschnitten oder beim Laden gescheitert.
+pub const DAMAGED: &str = "Datei beschädigt oder unvollständig";
+
+/// Endet die Datei, wie ein ganzer Spielstand endet (mit der schließenden Klammer)? Liest
+/// nur ihre letzten Bytes; ein abgeschnittener Stand fällt so auf, ohne ihn zu deuten.
+fn complete(path: &Path) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let Ok(mut file) = std::fs::File::open(path) else {
+        return false;
+    };
+    let length = file.metadata().map_or(0, |meta| meta.len());
+    let mut tail = Vec::new();
+    if file
+        .seek(SeekFrom::Start(length.saturating_sub(64)))
+        .is_err()
+        || file.read_to_end(&mut tail).is_err()
+    {
+        return false;
+    }
+    tail.iter()
+        .rev()
+        .find(|byte| !byte.is_ascii_whitespace())
+        .is_some_and(|byte| *byte == b')')
+}
 
 /// Warum ein Stand dieses Formats sich nicht laden lässt.
 pub fn incompatibility(format: u32) -> Option<String> {
@@ -249,6 +277,9 @@ pub struct SaveTracker {
     next_auto: Option<u8>,
     /// Zählt jede Änderung im Verzeichnis (Speichern, Löschen); die Liste liest dann neu.
     pub changes: u32,
+    /// Stände, deren Laden in dieser Sitzung an ihrem Inhalt scheiterte; die Liste zeigt
+    /// sie grau, bis sie neu geschrieben werden.
+    pub broken: Vec<PathBuf>,
 }
 
 impl SaveTracker {

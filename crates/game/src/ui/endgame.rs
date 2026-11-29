@@ -290,7 +290,6 @@ fn balanced_text(ui: &mut egui::Ui, text: String, size: f32, color: Color32, max
     );
 }
 
-/// Die Endspiel-Leiste: kompakt, oben in der Tafel „Gemeinschaften“.
 /// Fenster „Die zwei Enden“: dieselbe Erklärung wie der Schwebetext der Leiste, zum Lesen
 /// ohne die Maus still zu halten. Es steht links von `right`, dem Rand der rechten Tafel.
 fn endings_window(ctx: &egui::Context, right: f32, open: &mut bool) {
@@ -318,6 +317,7 @@ fn endings_window(ctx: &egui::Context, right: f32, open: &mut bool) {
         });
 }
 
+/// Die Endspiel-Leiste: kompakt, oben in der Tafel „Gemeinschaften“.
 pub fn bar(ui: &mut egui::Ui, sim: &SimRefs, end: &mut EndUi) {
     let header = ui.horizontal(|ui| {
         ui.label(RichText::new(BAR_TITLE).strong());

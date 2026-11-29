@@ -2,7 +2,7 @@
 
 use super::panels::{ACCENT, MUTED, detail, window_room};
 use super::{SimRefs, UiAction};
-use crate::saves::{NAME_MAX, SaveDir, SaveEntry, SaveKind, SaveTracker, real_date};
+use crate::saves::{DAMAGED, NAME_MAX, SaveDir, SaveEntry, SaveKind, SaveTracker, real_date};
 use crate::session::SessionRequest;
 use bevy_egui::egui::{self, Align, Align2, Color32, Layout, RichText};
 use std::path::PathBuf;
@@ -40,6 +40,8 @@ pub enum Confirm {
     Overwrite {
         path: PathBuf,
         name: String,
+        /// Name des Stands, der heute in der Datei steht; er geht verloren.
+        existing: String,
     },
     Delete {
         path: PathBuf,
@@ -64,6 +66,10 @@ pub struct SavesUi {
     fresh: bool,
     /// Das Namensfeld soll den Fokus bekommen.
     focus_name: bool,
+    /// Datei, die „Name übernehmen“ gewählt hat. Sie gilt, bis der Name im Feld sich
+    /// ändert; so überschreibt der übernommene Name genau den Stand, von dem er kommt, auch
+    /// wenn dessen Datei anders heißt, als der Name es ergäbe.
+    target: Option<PathBuf>,
     /// Verzeichnis der Spielstände, wie es zuletzt gelesen wurde.
     pub dir: PathBuf,
     /// Gelesene Liste und wofür sie gelesen wurde.
@@ -79,6 +85,11 @@ impl SavesUi {
         if self.listed != Some(key) || self.dir != dir.0 {
             self.dir = dir.0.clone();
             self.entries = crate::saves::list(&dir.0);
+            for entry in &mut self.entries {
+                if entry.problem.is_none() && tracker.broken.contains(&entry.path) {
+                    entry.problem = Some(DAMAGED.to_string());
+                }
+            }
             self.listed = Some(key);
         }
     }
@@ -102,18 +113,35 @@ impl SavesUi {
     pub fn open_save(&mut self) {
         self.save_open = true;
         self.load_open = false;
+        self.confirm = None;
         self.fresh = true;
     }
 
     pub fn open_load(&mut self) {
         self.load_open = true;
         self.save_open = false;
+        self.confirm = None;
+    }
+
+    /// Wie die Liste einen Stand nennt. Tragen zwei Stände denselben Namen, steht der
+    /// Dateiname dahinter, damit sie sich unterscheiden lassen.
+    pub fn shown_title(&self, entry: &SaveEntry) -> String {
+        let title = entry.title();
+        let clash = self
+            .entries
+            .iter()
+            .any(|other| other.path != entry.path && other.title() == title);
+        match entry.path.file_name().and_then(|name| name.to_str()) {
+            Some(file) if clash => format!("{title} ({file})"),
+            _ => title,
+        }
     }
 
     /// Nach Laden oder Neubeginn gilt nichts mehr von dem, was hier wartete.
     pub fn forget_game(&mut self) {
         self.confirm = None;
         self.name.clear();
+        self.target = None;
     }
 }
 
@@ -176,13 +204,13 @@ pub fn entry_line(entry: &SaveEntry) -> String {
 }
 
 /// Kopfzeile eines Stands: Farbe, Name, Art. Grau, wenn er sich nicht laden lässt.
-fn entry_title(ui: &mut egui::Ui, entry: &SaveEntry) {
+fn entry_title(ui: &mut egui::Ui, entry: &SaveEntry, title: &str) {
     let color = entry.meta.as_ref().map_or(MUTED, |meta| {
         Color32::from_rgb(meta.color[0], meta.color[1], meta.color[2])
     });
     let loadable = entry.loadable();
     swatch(ui, if loadable { color } else { GREYED });
-    let title = RichText::new(entry.title()).strong();
+    let title = RichText::new(title).strong();
     ui.label(if loadable { title } else { title.color(GREYED) });
     if entry.kind == SaveKind::Quick {
         // Was F9 lädt.
@@ -256,6 +284,9 @@ fn save_window(
                     .desired_width(320.0)
                     .show(ui);
                 let field = output.response;
+                if field.changed() {
+                    state.target = None;
+                }
                 if state.focus_name {
                     // Gleich lostippen: Das Feld hat den Fokus, sobald das Fenster aufgeht,
                     // und der Vorschlag ist markiert, sodass Tippen ihn ersetzt.
@@ -283,13 +314,17 @@ fn save_window(
                 }
             });
             let name = state.name.trim().to_string();
-            let path = scope.dir.named(&name);
+            let path = state
+                .target
+                .clone()
+                .unwrap_or_else(|| scope.dir.named(&name));
             ui.label(detail(format!("Datei: {}", path.display())).color(MUTED));
             if submit && !name.is_empty() {
                 if path.is_file() {
                     state.confirm = Some(Confirm::Overwrite {
                         path: path.clone(),
                         name: name.clone(),
+                        existing: SaveEntry::read(path.clone()).title(),
                     });
                 } else {
                     state.save_open = false;
@@ -321,15 +356,16 @@ fn save_window(
                         ui.label(detail("Noch keine benannten Spielstände.").color(MUTED));
                     }
                     for entry in &named {
+                        let shown = state.shown_title(entry);
                         ui.horizontal(|ui| {
-                            entry_title(ui, entry);
+                            entry_title(ui, entry, &shown);
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 if ui
                                     .small_button("Name übernehmen")
                                     .on_hover_text("Setzt diesen Namen ins Feld oben.")
                                     .clicked()
                                 {
-                                    take = Some(entry.title());
+                                    take = Some((entry.title(), entry.path.clone()));
                                 }
                             });
                         });
@@ -337,8 +373,9 @@ fn save_window(
                         ui.add_space(4.0);
                     }
                 });
-            if let Some(title) = take {
+            if let Some((title, path)) = take {
                 state.name = title;
+                state.target = Some(path);
             }
             ui.add_space(2.0);
             ui.label(
@@ -400,9 +437,9 @@ fn load_window(
                 .auto_shrink([false, true])
                 .show(ui, |ui| {
                     for entry in &state.entries {
-                        let title = entry.title();
+                        let title = state.shown_title(entry);
                         ui.horizontal(|ui| {
-                            entry_title(ui, entry);
+                            entry_title(ui, entry, &title);
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 let delete = ui.small_button(REMOVE).on_hover_text(
                                     "Löscht die Datei; das Spiel fragt vorher nach.",
@@ -485,9 +522,23 @@ fn confirm_window(ctx: &egui::Context, state: &mut SavesUi, actions: &mut Vec<Ui
     // Eine neue Rückfrage liegt über dem Fenster, aus dem sie kommt.
     ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
     let (title, text, yes) = match &confirm {
-        Confirm::Overwrite { name, .. } => (
+        Confirm::Overwrite {
+            name,
+            existing,
+            path,
+        } => (
             OVERWRITE_TITLE,
-            format!("Einen Spielstand „{name}“ gibt es schon. Überschreiben?"),
+            if existing == name {
+                format!("Einen Spielstand „{name}“ gibt es schon. Überschreiben?")
+            } else {
+                // Verschiedene Namen können dieselbe Datei ergeben; genannt wird, was
+                // verloren geht.
+                format!(
+                    "„{name}“ wird in {} gespeichert. Dort steht schon der Spielstand \
+                     „{existing}“. Überschreiben?",
+                    path.display()
+                )
+            },
             OVERWRITE,
         ),
         Confirm::Delete { title, .. } => (
@@ -531,7 +582,7 @@ fn confirm_window(ctx: &egui::Context, state: &mut SavesUi, actions: &mut Vec<Ui
         Some(true) => {
             state.confirm = None;
             match confirm {
-                Confirm::Overwrite { path, name } => {
+                Confirm::Overwrite { path, name, .. } => {
                     state.save_open = false;
                     actions.push(UiAction::Session(SessionRequest::SaveNamed { path, name }));
                 }
@@ -858,5 +909,222 @@ mod tests {
             game.key(KeyCode::F8);
             game.frames(10);
         }
+    }
+
+    /// Die F-Tasten wirken auch, während das Namensfeld den Fokus hat: F6 schließt
+    /// „Speichern“ wieder, F8 wechselt zu „Laden“.
+    #[test]
+    fn function_keys_work_while_the_name_field_has_the_focus() {
+        let mut game = campaign();
+        game.key(KeyCode::F6);
+        game.frames(2);
+        assert!(ui(&mut game).save_open);
+        game.frames(2);
+        assert!(
+            game.resource::<bevy_egui::input::EguiWantsInput>()
+                .wants_any_keyboard_input(),
+            "das Namensfeld hat den Fokus"
+        );
+        game.key(KeyCode::F6);
+        game.frames(2);
+        assert!(!ui(&mut game).save_open, "F6 schließt „Speichern“");
+        assert!(game.window_rect(SAVE_TITLE).is_none());
+        game.key(KeyCode::F6);
+        game.frames(2);
+        assert!(ui(&mut game).save_open);
+        game.key(KeyCode::F8);
+        game.frames(2);
+        assert!(!ui(&mut game).save_open);
+        assert!(ui(&mut game).load_open, "F8 wechselt zu „Laden“");
+        game.key(KeyCode::F8);
+        game.frames(2);
+        assert!(!ui(&mut game).load_open);
+    }
+
+    /// Im Hauptmenü öffnet F8 „Laden“; Esc schließt erst die Rückfrage, dann die Liste.
+    #[test]
+    fn the_main_menu_knows_f8_and_esc() {
+        let mut game = campaign();
+        game.key(KeyCode::F5);
+        game.frames(3);
+        game.send(crate::session::SessionRequest::QuitToMenu);
+        game.frames(4);
+        assert_eq!(game.state(), AppState::MainMenu);
+        game.key(KeyCode::F8);
+        game.frames(3);
+        assert!(game.window_rect(LOAD_TITLE).is_some());
+        game.click_on(&row_button(REMOVE, crate::saves::QUICK_LABEL));
+        game.frames(2);
+        assert!(game.window_rect(DELETE_TITLE).is_some());
+        game.key(KeyCode::Escape);
+        game.frames(2);
+        assert!(game.window_rect(DELETE_TITLE).is_none());
+        assert!(game.window_rect(LOAD_TITLE).is_some());
+        game.key(KeyCode::Escape);
+        game.frames(2);
+        assert!(game.window_rect(LOAD_TITLE).is_none());
+        assert!(game.button(crate::ui::panels::CONTINUE).is_some());
+        assert_eq!(game.state(), AppState::MainMenu);
+        game.key(KeyCode::F8);
+        game.frames(3);
+        assert!(game.window_rect(LOAD_TITLE).is_some());
+        game.key(KeyCode::F8);
+        game.frames(3);
+        assert!(game.window_rect(LOAD_TITLE).is_none());
+        assert!(
+            SaveDir(game.save_dir()).quick().is_file(),
+            "nichts gelöscht"
+        );
+    }
+
+    /// Ein abgeschnittener Stand steht gleich grau in der Liste; einer, dessen Inhalt erst
+    /// beim Laden scheitert, meldet das auf Deutsch, ist danach grau, und „Weiterspielen“
+    /// nimmt ihn nicht wieder.
+    #[test]
+    fn damaged_saves_are_greyed_and_never_continued() {
+        let mut game = campaign();
+        run_days(&mut game, 10);
+        let dir = SaveDir(game.save_dir());
+        game.key(KeyCode::F5);
+        game.frames(3);
+        let good = std::fs::read_to_string(dir.quick()).unwrap();
+        assert!(good.len() > 40_000);
+        // Abgeschnitten wie eine halb kopierte Datei; die Angaben im Kopf sind heil.
+        let cut = dir.named("abgeschnitten");
+        std::fs::write(&cut, &good[..good.len() / 2]).unwrap();
+        // Heiler Anfang und heiles Ende, kaputte Mitte; neuer als der Schnellspeicher.
+        let middle = good.len() / 2;
+        let broken = dir.named("verdorben");
+        std::fs::write(
+            &broken,
+            format!("{}§§kaputt§§{}", &good[..middle], &good[middle + 40..]),
+        )
+        .unwrap();
+        let saved_at = header(&dir.quick()).meta.unwrap().saved_at;
+        let text = std::fs::read_to_string(&broken).unwrap();
+        let old_at = format!("saved_at:{saved_at}");
+        assert!(text.contains(&old_at), "Zeit im Kopf");
+        std::fs::write(
+            &broken,
+            text.replacen(&old_at, &format!("saved_at:{}", saved_at + 60), 1),
+        )
+        .unwrap();
+        // Alle drei tragen den Namen des Schnellspeichers: Die Liste nennt die Dateien.
+        let quick = crate::saves::QUICK_LABEL;
+        game.key(KeyCode::F8);
+        game.frames(3);
+        assert!(
+            game.disabled_button(&row_button(LOAD, &format!("{quick} (abgeschnitten.ron)")))
+                .is_some(),
+            "abgeschnitten ist grau"
+        );
+        assert!(
+            game.button(&row_button(LOAD, &format!("{quick} (verdorben.ron)")))
+                .is_some()
+        );
+        assert!(
+            game.button(&row_button(LOAD, &format!("{quick} (schnell.ron)")))
+                .is_some()
+        );
+        assert!(game.text(crate::saves::DAMAGED).is_some());
+        let newest = ui(&mut game)
+            .newest_loadable()
+            .map(|entry| entry.path.clone());
+        assert_eq!(newest, Some(broken.clone()), "noch sieht er heil aus");
+        game.key(KeyCode::F8);
+        game.frames(2);
+
+        // Laden scheitert mit einem deutschen Satz; die Partie bleibt.
+        let at = tick(&game);
+        game.send(crate::session::SessionRequest::Load(broken.clone()));
+        game.frames(3);
+        let notice = game.resource::<crate::session::Notice>().clone();
+        assert!(notice.is_error);
+        assert!(
+            notice.text.contains("beschädigt oder unvollständig")
+                && notice.text.contains("verdorben.ron")
+                && !notice.text.contains("Expected"),
+            "{}",
+            notice.text
+        );
+        assert_eq!(tick(&game), at);
+        game.frames(2);
+        let entry = ui(&mut game)
+            .entries()
+            .iter()
+            .find(|entry| entry.path == broken)
+            .cloned()
+            .expect("in der Liste");
+        assert_eq!(entry.problem.as_deref(), Some(crate::saves::DAMAGED));
+        assert_eq!(
+            ui(&mut game)
+                .newest_loadable()
+                .map(|entry| entry.path.clone()),
+            Some(dir.quick())
+        );
+
+        // „Weiterspielen“ im Hauptmenü nimmt den heilen Schnellspeicher.
+        game.send(crate::session::SessionRequest::QuitToMenu);
+        game.frames(4);
+        game.click_on(crate::ui::panels::CONTINUE);
+        game.frames(6);
+        assert_eq!(game.state(), AppState::InGame);
+        assert_eq!(tick(&game), at);
+    }
+
+    /// Verschiedene Namen, dieselbe Datei: Die Rückfrage nennt den Stand, der verloren geht.
+    /// „Name übernehmen“ überschreibt genau den Stand, von dem der Name kommt.
+    #[test]
+    fn overwriting_names_the_save_that_is_lost() {
+        let mut game = campaign();
+        let dir = SaveDir(game.save_dir());
+        game.send(crate::session::SessionRequest::SaveNamed {
+            path: dir.named("Krieg 2"),
+            name: "Krieg 2".into(),
+        });
+        game.frames(3);
+        game.key(KeyCode::F6);
+        game.frames(2);
+        game.type_text("KRIEG!2");
+        game.click_on(SAVE);
+        game.frames(2);
+        let Some(Confirm::Overwrite { existing, path, .. }) = ui(&mut game).confirm.clone() else {
+            panic!("Rückfrage fehlt");
+        };
+        assert_eq!(existing, "Krieg 2");
+        assert_eq!(path, dir.named("Krieg 2"));
+        let asked = game
+            .labels()
+            .into_iter()
+            .any(|(text, _)| text.contains("„Krieg 2“") && text.contains("„KRIEG!2“"));
+        assert!(asked, "die Rückfrage nennt beide Namen");
+        game.click_on(NO);
+        game.frames(2);
+        game.key(KeyCode::F6);
+        game.frames(2);
+
+        // Eine Datei, deren Name nicht zu ihrem Stand passt (von Hand umbenannt).
+        std::fs::remove_file(dir.named("Krieg 2")).unwrap();
+        let renamed = dir.0.join("von_hand.ron");
+        game.send(crate::session::SessionRequest::SaveNamed {
+            path: renamed.clone(),
+            name: "Wunschname".into(),
+        });
+        game.frames(3);
+        game.key(KeyCode::F6);
+        game.frames(2);
+        game.click_on("Name übernehmen");
+        game.frames(2);
+        assert_eq!(ui(&mut game).name, "Wunschname");
+        game.click_on(SAVE);
+        game.frames(2);
+        assert!(game.window_rect(OVERWRITE_TITLE).is_some());
+        game.click_on(OVERWRITE);
+        game.frames(3);
+        assert!(renamed.is_file());
+        assert!(
+            !dir.named("Wunschname").exists(),
+            "keine zweite Datei neben dem übernommenen Stand"
+        );
     }
 }

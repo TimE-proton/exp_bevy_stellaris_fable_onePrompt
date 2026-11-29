@@ -251,9 +251,16 @@ impl Plugin for UiPlugin {
             .add_systems(OnExit(AppState::InGame), forget_game)
             .add_systems(
                 Update,
-                hotkeys
-                    .run_if(in_state(AppState::InGame))
-                    .run_if(not(egui_wants_any_keyboard_input)),
+                (
+                    // Esc gehört erst einem Textfeld, das es braucht (es schließt dort
+                    // selbst); die F-Tasten tippen nie Text und wirken immer, auch während
+                    // das Namensfeld von „Speichern“ den Fokus hat.
+                    escape_key
+                        .run_if(in_state(AppState::InGame))
+                        .run_if(not(egui_wants_any_keyboard_input)),
+                    function_keys.run_if(in_state(AppState::InGame)),
+                    menu_keys.run_if(in_state(AppState::MainMenu)),
+                ),
             )
             .add_systems(EguiPrimaryContextPass, draw_ui);
     }
@@ -263,25 +270,53 @@ fn forget_game(mut ui_state: ResMut<UiState>) {
     ui_state.forget_game();
 }
 
-fn hotkeys(
+/// Esc schließt erst, was zuletzt aufging: die Rückfrage, dann „Speichern“ oder „Laden“.
+/// Gibt `true` zurück, wenn es so etwas gab.
+fn close_saves(ui_state: &mut UiState) -> bool {
+    let saves = &mut ui_state.saves;
+    if saves.confirm.is_some() {
+        saves.confirm = None;
+    } else if saves.save_open || saves.load_open {
+        saves.save_open = false;
+        saves.load_open = false;
+    } else {
+        return false;
+    }
+    true
+}
+
+fn escape_key(keys: Res<ButtonInput<KeyCode>>, mut ui_state: ResMut<UiState>) {
+    // Ist nichts von „Speichern“ oder „Laden“ offen, öffnet und schließt Esc das Menü.
+    if keys.just_pressed(KeyCode::Escape) && !close_saves(&mut ui_state) {
+        ui_state.menu_open = !ui_state.menu_open;
+    }
+}
+
+/// Im Hauptmenü: F8 öffnet und schließt „Laden“, Esc schließt Rückfrage und Fenster.
+fn menu_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    wants: Res<bevy_egui::input::EguiWantsInput>,
+    mut ui_state: ResMut<UiState>,
+) {
+    if keys.just_pressed(KeyCode::Escape) && !wants.wants_any_keyboard_input() {
+        close_saves(&mut ui_state);
+    }
+    if keys.just_pressed(KeyCode::F8) {
+        if ui_state.saves.load_open {
+            ui_state.saves.load_open = false;
+            ui_state.saves.confirm = None;
+        } else {
+            ui_state.saves.open_load();
+        }
+    }
+}
+
+fn function_keys(
     keys: Res<ButtonInput<KeyCode>>,
     dir: Res<SaveDir>,
     mut ui_state: ResMut<UiState>,
     mut session: MessageWriter<SessionRequest>,
 ) {
-    if keys.just_pressed(KeyCode::Escape) {
-        // Erst schließt Esc, was zuletzt aufging: die Rückfrage, dann „Speichern“ oder
-        // „Laden“; sonst öffnet und schließt es das Menü.
-        let saves = &mut ui_state.saves;
-        if saves.confirm.is_some() {
-            saves.confirm = None;
-        } else if saves.save_open || saves.load_open {
-            saves.save_open = false;
-            saves.load_open = false;
-        } else {
-            ui_state.menu_open = !ui_state.menu_open;
-        }
-    }
     if keys.just_pressed(KeyCode::F1) {
         ui_state.help_open = !ui_state.help_open;
     }
@@ -299,7 +334,9 @@ fn hotkeys(
     }
     if keys.just_pressed(KeyCode::F6) {
         if ui_state.saves.save_open {
+            // Mit dem Fenster geht auch seine Rückfrage zu.
             ui_state.saves.save_open = false;
+            ui_state.saves.confirm = None;
         } else {
             ui_state.saves.open_save();
         }
@@ -307,6 +344,7 @@ fn hotkeys(
     if keys.just_pressed(KeyCode::F8) {
         if ui_state.saves.load_open {
             ui_state.saves.load_open = false;
+            ui_state.saves.confirm = None;
         } else {
             ui_state.saves.open_load();
         }

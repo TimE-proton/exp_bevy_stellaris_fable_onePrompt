@@ -374,7 +374,7 @@ fn stays_put(game: &mut TestGame, step: usize) {
     );
 }
 
-/// Ein Neuling folgt der Einführung: vom Knopf im Hauptmenü über alle elf Schritte, jeder mit
+/// Ein Neuling folgt der Einführung: vom Knopf im Hauptmenü über alle zwölf Schritte, jeder mit
 /// echten Klicks und Tasten, bis der Begleiter sich verabschiedet.
 #[test]
 fn a_newcomer_follows_the_tutorial_from_the_menu_to_the_end() {
@@ -450,31 +450,79 @@ fn a_newcomer_follows_the_tutorial_from_the_menu_to_the_end() {
     stays_put(&mut game, 3);
     game.click_on("Ketten");
 
-    // 5 Die Zeit: laufen lassen, bis fünf Tage vergangen sind; danach steht sie wieder.
+    // 5 Eine neue Welt: eine freie Welt in Reichweite wählen und „Kolonie gründen“.
     wait_for_step(&mut game, 4);
+    game.click_on("Ketten");
+    stays_put(&mut game, 4);
+    let colony = {
+        let galaxy = game.resource::<Galaxy>().clone();
+        let polities = game.resource::<sim::polity::Polities>().clone();
+        let balance = game
+            .resource::<sim::GameData>()
+            .balance
+            .colonization
+            .clone();
+        let treasury = game.resource::<sim::economy::Economy>().treasury(me);
+        let day = game.resource::<SimClock>().day();
+        let mut free: Vec<_> = galaxy
+            .planets
+            .iter()
+            .filter(|planet| {
+                sim::polity::can_claim(&galaxy, &polities, &balance, treasury, me, planet.id, day)
+                    .is_ok()
+            })
+            .map(|planet| (planet.system != home, planet.id))
+            .collect();
+        // Am liebsten in der Heimat, sonst im Nachbarsystem, das im Bild liegt.
+        free.sort();
+        free.into_iter()
+            .map(|(_, planet)| planet)
+            .find(|planet| {
+                let at = system_on_screen(&mut game, galaxy.planet(*planet).system);
+                at.x > 470.0 && at.x < 1270.0 && at.y > 80.0 && at.y < 720.0
+            })
+            .expect("eine freie Welt in Reichweite")
+    };
+    let (colony_system, colony_name) = {
+        let planet = game.resource::<Galaxy>().planet(colony).clone();
+        (planet.system, planet.name)
+    };
+    let at = system_on_screen(&mut game, colony_system);
+    game.click(at);
+    game.click_on(&colony_name);
+    assert_eq!(game.resource::<Selection>().planet, Some(colony));
+    game.frames(3);
+    assert!(
+        game.resource::<UiState>()
+            .tutorial
+            .ticked(tutorial::Goal::FreeWorld)
+    );
+    game.click_on("Kolonie gründen");
+
+    // 6 Die Zeit: laufen lassen, bis fünf Tage vergangen sind; danach steht sie wieder.
+    wait_for_step(&mut game, 5);
     assert!(game.resource::<SimSpeed>().paused);
     let day = game.resource::<SimClock>().day();
-    game.click_on("Ketten");
     game.key(KeyCode::Space);
     game.click_on("5×");
-    wait_for_step(&mut game, 5);
+    wait_for_step(&mut game, 6);
     assert!(game.resource::<SimClock>().day() >= day + 5);
     assert!(
         game.resource::<SimSpeed>().paused,
         "die Forschung wird bei stehender Zeit erklärt"
     );
 
-    // 6 Forschung: Fenster öffnen, ein Ziel wählen.
+    // 7 Forschung: Fenster öffnen, ein Ziel wählen.
     game.click_on("Forschung");
-    stays_put(&mut game, 5);
+    stays_put(&mut game, 6);
     let (_, name) = open_technology(&game);
     game.click_on(&format!("Erforschen: {name}"));
-    wait_for_step(&mut game, 6);
+    wait_for_step(&mut game, 7);
     game.click_on("Forschung");
 
-    // 7 Flotten: in der Werft ein Schiff bestellen.
+    // 8 Flotten: in der Werft ein Schiff bestellen.
     game.click_on(fleets::TITLE);
-    stays_put(&mut game, 6);
+    stays_put(&mut game, 7);
     game.click_on(fleets::TAB_YARDS);
     let design = {
         let data = game.resource::<sim::GameData>();
@@ -482,10 +530,10 @@ fn a_newcomer_follows_the_tutorial_from_the_menu_to_the_end() {
         data.designs[design as usize].name.clone()
     };
     game.click_on(&format!("{}: {design}", fleets::ORDER));
-    wait_for_step(&mut game, 7);
+    wait_for_step(&mut game, 8);
     game.click_on(fleets::TITLE);
 
-    // 8 Diplomatie: über die Liste rechts eine Gemeinschaft öffnen und Handel vorschlagen.
+    // 9 Diplomatie: über die Liste rechts eine Gemeinschaft öffnen und Handel vorschlagen.
     let partner = {
         let polities = game.resource::<sim::polity::Polities>();
         polities
@@ -498,15 +546,15 @@ fn a_newcomer_follows_the_tutorial_from_the_menu_to_the_end() {
     game.click_on(&format!("{}: {}", diplomacy::TITLE, partner.1));
     game.frames(3);
     assert_eq!(game.resource::<UiState>().diplomacy.chosen, Some(partner.0));
-    stays_put(&mut game, 7);
+    stays_put(&mut game, 8);
     game.click_on(&format!("{}: Handel", diplomacy::PROPOSE));
-    wait_for_step(&mut game, 8);
+    wait_for_step(&mut game, 9);
     game.key(KeyCode::F2);
 
-    // 9 Analyse: das Fenster öffnen und das Dossier einer zweiten Gemeinschaft ansehen.
+    // 10 Analyse: das Fenster öffnen und das Dossier einer zweiten Gemeinschaft ansehen.
     game.key(KeyCode::F3);
     game.frames(3);
-    stays_put(&mut game, 8);
+    stays_put(&mut game, 9);
     let first = game
         .resource::<UiState>()
         .diplomacy
@@ -522,20 +570,20 @@ fn a_newcomer_follows_the_tutorial_from_the_menu_to_the_end() {
             .expect("eine zweite Gemeinschaft")
     };
     game.click_on(&second);
-    wait_for_step(&mut game, 9);
+    wait_for_step(&mut game, 10);
     game.key(KeyCode::F3);
     game.frames(10);
     assert!(game.window_rect(analysis::TITLE).is_none());
 
-    // 10 Das Endspiel: die Erklärung der zwei Enden öffnen.
-    stays_put(&mut game, 9);
+    // 11 Das Endspiel: die Erklärung der zwei Enden öffnen.
+    stays_put(&mut game, 10);
     game.click_on(endgame::ENDINGS);
     assert!(game.window_rect(endgame::ENDINGS).is_some());
-    wait_for_step(&mut game, 10);
+    wait_for_step(&mut game, 11);
     game.click_on(endgame::ENDINGS);
 
-    // 11 Zugabe: die Börse.
-    stays_put(&mut game, 10);
+    // 12 Zugabe: die Börse.
+    stays_put(&mut game, 11);
     game.click_on("Börse");
     for _ in 0..200 {
         if tutorial_step(&game).is_none() {
@@ -571,6 +619,15 @@ fn a_newcomer_follows_the_tutorial_from_the_menu_to_the_end() {
         command,
         sim::command::SimCommand::SetResearchTarget { .. }
     )));
+    assert!(applied(|command| matches!(
+        command,
+        sim::command::SimCommand::ClaimPlanet { .. }
+    )));
+    assert_eq!(
+        game.resource::<Galaxy>().planet(colony).owner,
+        Some(me),
+        "die Kolonie ist gegründet"
+    );
     game.key(KeyCode::Space);
     game.click_on(CLOSE);
     game.frames(3);
@@ -616,9 +673,20 @@ fn the_tutorial_can_be_skipped_hidden_reopened_saved_and_ended() {
         .expect("Kopf des Stands");
     assert_eq!(
         header.meta.and_then(|meta| meta.tutorial).as_deref(),
-        Some("uoooooooooo")
+        Some("uooooooooooo")
     );
+    // Beenden fragt nach; „Nein“ lässt alles, wie es war.
     game.click_on(END);
+    game.frames(2);
+    assert!(game.text(tutorial::END_ASK).is_some());
+    assert!(game.button(SKIP).is_none(), "solange die Frage steht");
+    game.click_on(tutorial::END_NO);
+    game.frames(2);
+    assert!(game.resource::<UiState>().tutorial.shown());
+    assert!(game.text(tutorial::END_ASK).is_none());
+    game.click_on(END);
+    game.frames(2);
+    game.click_on(tutorial::END_YES);
     game.frames(2);
     assert!(!game.resource::<UiState>().tutorial.active);
     assert!(game.text(tutorial::STEPS[1].title).is_none());
@@ -678,7 +746,7 @@ fn the_tutorial_guide_fits_beside_the_map_at_both_sizes() {
                     "{at:?} rechts in der Tafel über der Chronik bei {size:?}"
                 );
             }
-            if step == 7 {
+            if step == 8 {
                 // Ein breites Fenster bleibt links des Begleiters und deckt ihn nicht zu.
                 game.key(KeyCode::F2);
                 game.frames(3);
@@ -699,4 +767,39 @@ fn the_tutorial_guide_fits_beside_the_map_at_both_sizes() {
             assert!(bar.y < title.y);
         }
     }
+}
+
+/// Wer den Begleiter ausblendet, spielt ungestört: Kein Schritt hält mehr die Zeit an.
+#[test]
+fn a_hidden_tutorial_guide_never_stops_the_time() {
+    use crate::tutorial::{self, HIDE, SKIP};
+
+    let mut game = TestGame::start("");
+    game.click_on(tutorial::TITLE);
+    game.frames(6);
+    // Bis „Die Zeit“ überspringen, dann ausblenden und die Zeit laufen lassen.
+    for step in 0..5 {
+        assert_eq!(tutorial_step(&game), Some(step));
+        game.click_on(SKIP);
+        game.frames(2);
+    }
+    assert_eq!(tutorial_step(&game), Some(5));
+    game.click_on(HIDE);
+    game.frames(2);
+    let day = game.resource::<SimClock>().day();
+    game.key(KeyCode::Space);
+    game.click_on("5×");
+    for _ in 0..400 {
+        if tutorial_step(&game) != Some(5) {
+            break;
+        }
+        game.frames(1);
+    }
+    assert_eq!(tutorial_step(&game), Some(6), "„Die Zeit“ hakt sich ab");
+    game.frames(30);
+    assert!(
+        !game.resource::<SimSpeed>().paused,
+        "„Forschung“ hält die Zeit nicht an, solange niemand den Begleiter sieht"
+    );
+    assert!(game.resource::<SimClock>().day() > day + 5);
 }

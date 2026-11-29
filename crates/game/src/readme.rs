@@ -396,10 +396,10 @@ fn the_manual_describes_saving_and_loading_as_the_game_offers_it() {
 
 #[test]
 fn the_manual_describes_the_tutorial_as_the_game_offers_it() {
-    use crate::tutorial::{END, HIDE, SEED, SHOW, SKIP, STEPS, TITLE};
+    use crate::tutorial::{END, END_ASK, HIDE, SEED, SHOW, SKIP, STEPS, TITLE};
     use crate::ui::endgame::ENDINGS;
     let part = section("### Einführung").replace('\n', " ");
-    for label in [TITLE, SKIP, END, HIDE, SHOW, ENDINGS] {
+    for label in [TITLE, SKIP, END, END_ASK, HIDE, SHOW, ENDINGS] {
         assert!(part.contains(&format!("„{label}“")), "„{label}“ fehlt");
     }
     assert!(part.contains(&format!("Seed {SEED}")));

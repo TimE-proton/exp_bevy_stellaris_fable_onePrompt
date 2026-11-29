@@ -229,6 +229,12 @@ fn load_failure(path: &Path, error: &SaveError) -> String {
              Fassung liest Format {SAVE_FORMAT}.",
             path.display()
         ),
+        // Der Parser des Kerns spricht Englisch und nennt Zeilen und Spalten; dem Spieler
+        // hilft nur, welche Datei es ist und dass sie nicht heil ist.
+        None if matches!(error, SaveError::Decode(_)) => format!(
+            "Spielstand unlesbar: {} ist beschädigt oder unvollständig.",
+            path.display()
+        ),
         None => error.to_string(),
     }
 }
@@ -288,9 +294,20 @@ fn handle_requests(world: &mut World) {
                     enter_game(world, save.state, Some(tick), notice, tutorial);
                 }
                 // Die laufende Partie bleibt, wie sie ist.
-                Err(error) => world
-                    .resource_mut::<Notice>()
-                    .error(load_failure(&path, &error)),
+                Err(error) => {
+                    if matches!(error, SaveError::Decode(_)) && path.is_file() {
+                        // Die Liste zeigt die Datei von nun an grau, und „Weiterspielen“
+                        // wählt sie nicht wieder.
+                        let mut tracker = world.resource_mut::<SaveTracker>();
+                        if !tracker.broken.contains(&path) {
+                            tracker.broken.push(path.clone());
+                        }
+                        tracker.changes += 1;
+                    }
+                    world
+                        .resource_mut::<Notice>()
+                        .error(load_failure(&path, &error));
+                }
             },
             SessionRequest::QuitToMenu => {
                 // Die Zeit hält sofort an: Sobald die Partie im Hauptmenü abgeräumt ist,
@@ -330,6 +347,8 @@ fn save(world: &mut World, path: &Path, name: String) {
     tracker.changes += 1;
     if let Ok(tick) = result {
         tracker.saved_tick = Some(tick);
+        // Frisch geschrieben ist die Datei wieder heil.
+        tracker.broken.retain(|broken| broken != path);
     }
     let mut notice = world.resource_mut::<Notice>();
     match (result, kind) {
