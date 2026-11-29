@@ -265,7 +265,17 @@ fn hotkeys(
     mut session: MessageWriter<SessionRequest>,
 ) {
     if keys.just_pressed(KeyCode::Escape) {
-        ui_state.menu_open = !ui_state.menu_open;
+        // Erst schließt Esc, was zuletzt aufging: die Rückfrage, dann „Speichern“ oder
+        // „Laden“; sonst öffnet und schließt es das Menü.
+        let saves = &mut ui_state.saves;
+        if saves.confirm.is_some() {
+            saves.confirm = None;
+        } else if saves.save_open || saves.load_open {
+            saves.save_open = false;
+            saves.load_open = false;
+        } else {
+            ui_state.menu_open = !ui_state.menu_open;
+        }
     }
     if keys.just_pressed(KeyCode::F1) {
         ui_state.help_open = !ui_state.help_open;

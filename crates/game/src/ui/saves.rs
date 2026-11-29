@@ -152,9 +152,11 @@ pub fn entry_line(entry: &SaveEntry) -> String {
     } else {
         meta.community.as_str()
     };
+    // Im ersten Jahr sagt das Datum schon alles.
     let years = match meta.years_played() {
-        1 => "1 Jahr".to_string(),
-        years => format!("{years} Jahre"),
+        0 => String::new(),
+        1 => " (1 Jahr gespielt)".to_string(),
+        years => format!(" ({years} Jahre gespielt)"),
     };
     let ending = meta
         .ending
@@ -162,7 +164,7 @@ pub fn entry_line(entry: &SaveEntry) -> String {
         .map(|ending| format!(" · entschieden: {ending}"))
         .unwrap_or_default();
     format!(
-        "{community} · {} ({years}){ending} · Seed {} · {saved}",
+        "{community} · {}{years}{ending} · Seed {} · {saved}",
         meta.date(),
         meta.seed
     )
@@ -243,16 +245,23 @@ fn save_window(
             let mut submit = false;
             ui.horizontal(|ui| {
                 ui.label("Name");
-                let field = ui.add(
-                    egui::TextEdit::singleline(&mut state.name)
-                        .char_limit(NAME_MAX)
-                        .hint_text("Name des Spielstands")
-                        .desired_width(320.0),
-                );
+                let output = egui::TextEdit::singleline(&mut state.name)
+                    .char_limit(NAME_MAX)
+                    .hint_text("Name des Spielstands")
+                    .desired_width(320.0)
+                    .show(ui);
+                let field = output.response;
                 if state.focus_name {
-                    // Gleich lostippen: Das Feld hat den Fokus, sobald das Fenster aufgeht.
+                    // Gleich lostippen: Das Feld hat den Fokus, sobald das Fenster aufgeht,
+                    // und der Vorschlag ist markiert, sodass Tippen ihn ersetzt.
                     state.focus_name = false;
                     field.request_focus();
+                    let mut edit = output.state;
+                    edit.cursor
+                        .set_char_range(Some(egui::text::CCursorRange::select_all(
+                            &output.galley,
+                        )));
+                    edit.store(ui.ctx(), field.id);
                 }
                 if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
                     submit = true;
@@ -364,7 +373,7 @@ fn load_window(
                 ui.label(
                     detail(format!(
                         "Gespeichert wird im Menü der Partie, mit F5 oder einmal im Spieljahr \
-                         von selbst; die Stände liegen in {}.",
+                         von selbst; die Stände liegen in {}/.",
                         scope.dir.0.display()
                     ))
                     .color(MUTED),
@@ -373,7 +382,7 @@ fn load_window(
             }
             ui.label(
                 detail(format!(
-                    "Der jüngste zuerst. Die Stände liegen in {}.",
+                    "Der jüngste zuerst. Die Stände liegen in {}/.",
                     scope.dir.0.display()
                 ))
                 .color(MUTED),
@@ -612,9 +621,7 @@ mod tests {
             "{}",
             ui(&mut game).name
         );
-        // Das Feld hat den Fokus; getippt wird über die Tastatur.
-        ui(&mut game).name.clear();
-        game.frames(1);
+        // Das Feld hat den Fokus, der Vorschlag ist markiert: Tippen ersetzt ihn.
         game.type_text("Erster Versuch");
         assert_eq!(ui(&mut game).name, "Erster Versuch");
         game.click_on(SAVE);
@@ -674,6 +681,22 @@ mod tests {
         assert_eq!(tick(&game), later);
         assert_eq!(game.resource::<Polities>().get(player).name, community);
         assert!(!ui(&mut game).load_open);
+        // Esc schließt erst die Rückfrage, dann das Fenster, und erst dann kommt das Menü.
+        game.key(KeyCode::F8);
+        game.frames(3);
+        game.click_on(&row_button(REMOVE, "Erster Versuch"));
+        game.frames(2);
+        assert!(ui(&mut game).confirm.is_some());
+        game.key(KeyCode::Escape);
+        assert!(ui(&mut game).confirm.is_none());
+        assert!(ui(&mut game).load_open);
+        game.key(KeyCode::Escape);
+        assert!(!ui(&mut game).load_open);
+        assert!(!game.resource::<UiState>().menu_open);
+        game.key(KeyCode::Escape);
+        assert!(game.resource::<UiState>().menu_open);
+        game.key(KeyCode::Escape);
+        assert!(path.is_file());
         // Gleich nach dem Laden ist nichts ungesichert: Laden fragt nicht.
         game.key(KeyCode::F8);
         game.frames(3);
