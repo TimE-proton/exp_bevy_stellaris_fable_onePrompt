@@ -32,7 +32,7 @@
 use super::Headless;
 use crate::ai::AiState;
 use crate::ai::diplomat::{may_propose, swap_deal};
-use crate::clock::{DAYS_PER_YEAR, TICKS_PER_DAY};
+use crate::clock::{DAYS_PER_MONTH, DAYS_PER_YEAR, TICKS_PER_DAY};
 use crate::command::SimCommand;
 use crate::diplomacy::rules::next_rung;
 use crate::diplomacy::sight::{Ground, Perspective};
@@ -277,7 +277,8 @@ fn diplomat(ground: &Ground, who: PolityId, out: &mut Vec<SimCommand>) {
 fn shelter(ground: &Ground, who: PolityId, partners: &[PolityId], out: &mut Vec<SimCommand>) {
     let levers = &ground.data.diplomacy.levers;
     let own = ground.diplomacy.surveyed(who).power;
-    if own <= 0.0 || own >= levers.minor_share || (ground.day / 30) % 12 != 0 {
+    if own <= 0.0 || own >= levers.minor_share || !(ground.day / DAYS_PER_MONTH).is_multiple_of(12)
+    {
         return;
     }
     let threatened = partners.iter().any(|other| {
