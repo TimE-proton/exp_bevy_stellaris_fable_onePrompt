@@ -140,6 +140,10 @@ pub enum Occasion {
         picture: Picture,
         rung: Option<TreatyKind>,
     },
+    /// Ein Embargo gegen j. Die Führung verhängt es nur, wenn sie sich verschließt
+    /// (`open` unter der Hälfte) und zuschlagen will oder die Spannung hoch ist; der
+    /// Beobachter misst die Tat an der Verschlossenheit der Profile, weich um diese Grenze.
+    Embargo(Picture),
     /// Stetig: Anteil des Flottenunterhalts an den Einnahmen bei gegebener Bedrohung.
     /// `blur` weitet die Streuung, wenn der Beobachter wenig Einblick hat.
     Arming { threat: f32, blur: f32 },
@@ -155,6 +159,13 @@ pub const DECLINE: usize = 1;
 /// Wahlen des Kriegsziels.
 pub const SUBJUGATE: usize = 0;
 pub const LIMITED: usize = 1;
+/// Wahlen beim Embargo.
+pub const EMBARGO: usize = 0;
+
+/// Ein Embargo verhängt, wer weniger offen ist als diese Grenze (die Regel der Führung);
+/// Beobachter messen weich, mit dieser Breite.
+const EMBARGO_OPEN: f32 = 0.5;
+const EMBARGO_SOFT: f32 = 0.05;
 
 impl Occasion {
     /// Bezeichnungen der Wahlen; leer für stetige Gelegenheiten.
@@ -165,6 +176,7 @@ impl Occasion {
             }
             Occasion::Answer(..) => &["Annahme", "Ablehnung"],
             Occasion::Aim(_) => &["Unterwerfung", "begrenzt"],
+            Occasion::Embargo(_) => &["Embargo", "offen"],
             Occasion::Arming { .. } => &[],
         }
     }
@@ -326,6 +338,12 @@ pub fn choice_probs(
             levers,
         ),
         Occasion::Aim(picture) => softmax(&[u_subjugate(picture, profile), 0.0], levers),
+        Occasion::Embargo(_) => {
+            let closed = 1.0 / (1.0 + ((profile.open - EMBARGO_OPEN) / EMBARGO_SOFT).exp());
+            let tremble = levers.tremble.min(0.25);
+            let p = closed.clamp(tremble, 1.0 - tremble);
+            vec![p, 1.0 - p]
+        }
         Occasion::Restraint { picture, rung } => {
             let probs = choice_probs(profile, &Occasion::Opening(*picture), levers);
             let binds = rung.is_some_and(|kind| {

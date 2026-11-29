@@ -277,9 +277,11 @@ pub fn print(runs: &[RunSummary], years: u64) {
             fate(FirstFate::Joined),
             fate(FirstFate::Vassal),
         );
-        if ended.len() >= 8 && first as f64 > 0.60 * ended.len() as f64 {
+        // Ein guter Spieler soll meist bestehen; fast immer zu bestehen, hieße, dass ihm
+        // niemand die Stirn bietet.
+        if ended.len() >= 8 && first as f64 > 0.80 * ended.len() as f64 {
             println!(
-                "Warnung: Gemeinschaft 0 überdauert in mehr als 60 % der Partien; führt sie ein Spieler nach Drehbuch, ist seine Strategie zu stark."
+                "Warnung: Gemeinschaft 0 überdauert in mehr als 80 % der Partien; führt sie ein Spieler nach Drehbuch, ist seine Strategie zu stark."
             );
         }
     }

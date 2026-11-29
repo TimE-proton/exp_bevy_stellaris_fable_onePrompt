@@ -301,16 +301,20 @@ pub enum Diktat {
 }
 
 /// Endkampf (`Endgame::final_struggle`), Krieg zwischen zwei souveränen Verbünden: Nach
-/// `war_max_months` unterwirft sich, wer zurückliegt, wie knapp auch immer und ohne
-/// Rücksicht auf Müdigkeit und Kriegsziel. So endet der Stillstand zweier Souveräne, die
-/// keinen Frieden zu Bedingungen schließen (etwa weil eine Seite nie antwortet). Vorher
-/// gilt [`diktat`].
+/// `war_max_months` unterwirft sich, wer deutlich zurückliegt (um `terms_tribute`), ohne
+/// Rücksicht auf Müdigkeit und Kriegsziel; liegt keiner deutlich vorn, unterwirft sich
+/// der Schwächere (`power` je Seite, Machtanteil der Erhebung). So endet der Stillstand
+/// zweier Souveräne, die keinen Frieden zu Bedingungen schließen (etwa weil eine Seite
+/// nie antwortet), und zwei genommene Kolonien wiegen nicht die vierfache Übermacht auf.
+/// Vorher gilt [`diktat`].
+#[allow(clippy::too_many_arguments)]
 pub fn final_diktat(
     war: &War,
     a: PolityId,
     b: PolityId,
     weariness: [f64; 2],
     capital_taken: [bool; 2],
+    power: [f32; 2],
     tick: u64,
     levers: &DiplomacyLevers,
 ) -> Option<Diktat> {
@@ -318,7 +322,12 @@ pub fn final_diktat(
         return diktat(war, a, b, weariness, capital_taken, tick, levers);
     }
     let score = score_for(war, 0, weariness, levers);
-    let (victor, yielder) = if score >= 0.0 { (a, b) } else { (b, a) };
+    let a_prevails = if score.abs() >= levers.terms_tribute {
+        score >= 0.0
+    } else {
+        power[0] >= power[1]
+    };
+    let (victor, yielder) = if a_prevails { (a, b) } else { (b, a) };
     Some(Diktat::Imposed {
         victor,
         terms: PeaceTerms {

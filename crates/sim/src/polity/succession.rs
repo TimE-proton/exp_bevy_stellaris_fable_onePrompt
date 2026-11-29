@@ -371,6 +371,7 @@ impl<'a> Succession<'a> {
 
         fleet_succession::size_for_polities(fleets, battles, count + 1);
         ai.minds.ensure(data, config.seed, count + 1);
+        ai.minds.inherit(id, parent);
 
         let Diplomacy {
             wars: _,
@@ -388,8 +389,8 @@ impl<'a> Succession<'a> {
             blocked: _,
             acts: _,
             pending_acts: _,
-            dossiers: _,
-            public_face: _,
+            dossiers,
+            public_face,
             // Die Messung wächst im nächsten Monatsabschluss mit.
             survey: _,
             battles_counted_until: _,
@@ -410,6 +411,25 @@ impl<'a> Succession<'a> {
         };
         grow(standing, count, Standing::default(), free);
         grow(culture, count, NEUTRAL_CULTURE, inherited);
+        // Was man über die Herkunft weiß, gilt zur Hälfte auch für den Freistaat: Er trägt
+        // ihre Kultur, und wer sie kannte, erwartet Ähnliches. Die Indizien bleiben bei der
+        // Herkunft.
+        let half = |dossier: &crate::diplomacy::Dossier| crate::diplomacy::Dossier {
+            logit: dossier.logit.map(|logit| 0.5 * logit),
+            weight: 0.5 * dossier.weight,
+            ..Default::default()
+        };
+        let known: Vec<(PolityId, crate::diplomacy::Dossier)> = dossiers
+            .iter()
+            .filter(|((observer, subject), _)| *subject == parent && *observer != id)
+            .map(|((observer, _), dossier)| (*observer, half(dossier)))
+            .collect();
+        for (observer, dossier) in known {
+            dossiers.insert((observer, id), dossier);
+        }
+        if let Some(face) = public_face.get(&parent).map(half) {
+            public_face.insert(id, face);
+        }
 
         let Logistics {
             houses: _,

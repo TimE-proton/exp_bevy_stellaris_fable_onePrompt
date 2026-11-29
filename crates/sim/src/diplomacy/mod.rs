@@ -921,7 +921,7 @@ fn monthly_survey(
         research: &research,
     };
     survey::survey(&inputs, &mut diplomacy, &economy, clock.day());
-    let restraint = evidence::restraint_acts(&sight::Ground {
+    let ground = sight::Ground {
         data: &data,
         galaxy: &galaxy,
         polities: &polities,
@@ -931,7 +931,9 @@ fn monthly_survey(
         finance: &finance,
         seed: config.seed,
         day: clock.day(),
-    });
+    };
+    let mut restraint = evidence::restraint_acts(&ground);
+    restraint.extend(evidence::arming_acts(&ground));
     for act in restraint {
         evidence::log_act(&mut diplomacy, act);
     }
@@ -992,12 +994,16 @@ fn settle_wars(
         ];
         // Stelle 0 ist die kleinere Nummer, wie in den Feldern je Seite.
         let last_stand = sovereigns.contains(&a) && sovereigns.contains(&b);
-        let decide = if last_stand {
-            war::final_diktat
+        let diktat = if last_stand {
+            let power = [
+                succession.diplomacy.surveyed(a).power,
+                succession.diplomacy.surveyed(b).power,
+            ];
+            war::final_diktat(&known, a, b, wear, known.took_capital, power, tick, &levers)
         } else {
-            war::diktat
+            war::diktat(&known, a, b, wear, known.took_capital, tick, &levers)
         };
-        let Some(diktat) = decide(&known, a, b, wear, known.took_capital, tick, &levers) else {
+        let Some(diktat) = diktat else {
             continue;
         };
         let truce = succession.data.balance.military.truce_days;

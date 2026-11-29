@@ -32,6 +32,8 @@ pub enum ActKind {
     Arming,
     /// Ein Jahr ohne Kriegserklärung und ohne Annäherung (Eröffnung: Abwarten).
     Restraint,
+    /// Ein verhängtes Embargo.
+    Embargo,
 }
 
 impl ActKind {
@@ -43,6 +45,7 @@ impl ActKind {
             ActKind::Answer => "Antwort",
             ActKind::Arming => "Rüstung",
             ActKind::Restraint => "Zurückhaltung",
+            ActKind::Embargo => "Embargo",
         }
     }
 
@@ -50,7 +53,9 @@ impl ActKind {
     pub fn weight(self, levers: &DiplomacyLevers) -> f32 {
         let weights = &levers.clue_weight;
         match self {
-            ActKind::Strike | ActKind::Bind | ActKind::Restraint => weights.opening,
+            ActKind::Strike | ActKind::Bind | ActKind::Restraint | ActKind::Embargo => {
+                weights.opening
+            }
             ActKind::Aim => weights.terms,
             ActKind::Answer => weights.answer,
             ActKind::Arming => weights.continuous,
@@ -295,6 +300,76 @@ pub fn restraint_acts(ground: &super::sight::Ground) -> Vec<Act> {
     }
     acts
 }
+
+/// Einmal im Jahr: Rüstung als stetige Tat (nur mit `continuous_evidence`). Jede freie
+/// Gemeinschaft, die keinen Krieg führt, zeigt in ihrem Monat ((5i + 2) mod 12), wie viel
+/// Flotte sie im Verhältnis zu ihrer Wirtschaft hält: Anteil an allen Flotten durch Anteil
+/// an allen Einnahmen, beides aus der öffentlichen Messung. Die Führung rüstet nach ihrer
+/// Haltung um den Faktor (arm0 + arm1 · Bedrohung) gegen das Mittel der vier
+/// Grundhaltungen; der Beobachter rechnet das Verhältnis mit diesem Mittel auf das Maß der
+/// Profile um und vergleicht ([`Occasion::Arming`]). Krieg, Verluste und Rüstung für einen
+/// Schlag verzerren die Zahl; die Streuung `blur` trägt dem Rechnung. Nicht in der
+/// Gründerzeit: Da rüsten alle gleich.
+pub fn arming_acts(ground: &super::sight::Ground) -> Vec<Act> {
+    let levers = &ground.data.diplomacy.levers;
+    let day = ground.day;
+    let founding = levers.founding_years * crate::clock::DAYS_PER_YEAR;
+    if !levers.continuous_evidence || day < founding + crate::clock::DAYS_PER_YEAR {
+        return Vec::new();
+    }
+    let month = (day / crate::clock::DAYS_PER_MONTH) % 12;
+    let profiles = anchored_profiles(ground.data);
+    let free: Vec<PolityId> = ground
+        .polities
+        .alive()
+        .map(|polity| polity.id)
+        .filter(|id| ground.diplomacy.is_free(*id))
+        .collect();
+    let mut acts = Vec::new();
+    for actor in free.iter().copied() {
+        if (5 * actor.index() as u64 + 2) % 12 != month || ground.diplomacy.is_at_war(actor) {
+            continue;
+        }
+        let entry = ground.diplomacy.surveyed(actor);
+        let Some(other) = free.iter().copied().find(|other| *other != actor) else {
+            continue;
+        };
+        if entry.econ_share <= 0.0 || profiles.is_empty() {
+            continue;
+        }
+        let threat = ground
+            .picture(super::sight::Perspective::Public, actor, other)
+            .threat;
+        let mean = profiles
+            .iter()
+            .map(|profile| profile.arm0 + profile.arm1 * threat)
+            .sum::<f32>()
+            / profiles.len() as f32;
+        let relative = entry.fleet_share / entry.econ_share;
+        acts.push(Act {
+            day,
+            actor,
+            toward: actor,
+            kind: ActKind::Arming,
+            occasion: Occasion::Arming {
+                threat,
+                blur: ARMING_BLUR,
+            },
+            observed: Observed::Value(relative * mean),
+            audience: Audience::Public,
+            source: format!(
+                "hält {:.0} % aller Flotten bei {:.0} % aller Einnahmen",
+                100.0 * entry.fleet_share,
+                100.0 * entry.econ_share
+            ),
+        });
+    }
+    acts
+}
+
+/// Zusätzliche Streuung der Rüstung als Indiz: Krieg, Verluste und Werftzeiten verzerren
+/// das Verhältnis von Flotte und Wirtschaft.
+const ARMING_BLUR: f32 = 0.06;
 
 /// Die vier Annahmen der Beobachter: Jede Gemeinschaft beginnt mit einer der vier
 /// Grundhaltungen als Schwerpunkt (`anchor_main`, die übrigen je `anchor_rest`), so steht

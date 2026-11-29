@@ -12,7 +12,7 @@ use crate::clock::SimClock;
 use crate::data::{GameData, ShipClass};
 use crate::diplomacy::evidence::{Act, ActKind, Audience, log_act};
 use crate::diplomacy::occasion::{
-    ACCEPT, BIND, DECLINE, LIMITED, Observed, Occasion, STRIKE, SUBJUGATE, decline_reason,
+    ACCEPT, BIND, DECLINE, EMBARGO, LIMITED, Observed, Occasion, STRIKE, SUBJUGATE, decline_reason,
 };
 use crate::diplomacy::sight::{Ground, Perspective};
 use crate::diplomacy::{self, Deal, Diplomacy, ProposalStatus, TreatyKind, WarAim, proposals};
@@ -570,10 +570,26 @@ fn execute(ctx: &mut CommandContext, polity: PolityId, command: &SimCommand) -> 
                     "unter einem Handelsvertrag gibt es kein Embargo; erst kündigen".into(),
                 );
             }
+            let picture = ctx.ground().picture(Perspective::Public, polity, *target);
             ctx.diplomacy.relation_mut(polity, *target).embargo[side] = *on;
             if *on {
                 ctx.diplomacy.tally.embargoes += 1;
                 ctx.diplomacy.tally.actor(polity).embargoes += 1;
+                // Ein Embargo verhängt nur, wer sich verschließt: eine öffentliche Tat.
+                let whom = ctx.polities.get(*target).name.clone();
+                log_act(
+                    &mut ctx.diplomacy,
+                    Act {
+                        day: ctx.clock.day(),
+                        actor: polity,
+                        toward: *target,
+                        kind: ActKind::Embargo,
+                        occasion: Occasion::Embargo(picture),
+                        observed: Observed::Option(EMBARGO),
+                        audience: Audience::Public,
+                        source: format!("verhängt ein Embargo gegen {whom}"),
+                    },
+                );
             }
             let (who, whom) = (
                 ctx.polities.get(polity).name.clone(),
