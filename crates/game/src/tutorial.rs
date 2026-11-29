@@ -110,7 +110,10 @@ pub const STEPS: [Step; 11] = [
                ins Diagramm oder heraus.",
         goals: &[
             (Goal::MarketTab, "Reiter „Markt“ geöffnet"),
-            (Goal::PriceChart, "ein Gut im Diagramm ein- oder ausgeblendet"),
+            (
+                Goal::PriceChart,
+                "ein Gut im Diagramm ein- oder ausgeblendet",
+            ),
         ],
         pauses: true,
     },
@@ -121,7 +124,10 @@ pub const STEPS: [Step; 11] = [
                Fenster „Ketten“, welches Gut woraus entsteht. So erkennen Sie, welche Welt sich \
                zu besiedeln lohnt.",
         goals: &[
-            (Goal::ProductionTab, "Reiter „Produktion“ einer eigenen Welt"),
+            (
+                Goal::ProductionTab,
+                "Reiter „Produktion“ einer eigenen Welt",
+            ),
             (Goal::ChainsOpen, "Fenster „Ketten“ geöffnet"),
         ],
         pauses: true,
@@ -155,7 +161,10 @@ pub const STEPS: [Step; 11] = [
                Schiff oder schicken Sie eine Flotte in ein anderes System.",
         goals: &[
             (Goal::FleetsOpen, "Fenster „Flotten“ geöffnet"),
-            (Goal::FleetOrder, "ein Schiff bestellt oder eine Flotte bewegt"),
+            (
+                Goal::FleetOrder,
+                "ein Schiff bestellt oder eine Flotte bewegt",
+            ),
         ],
         pauses: true,
     },
@@ -180,7 +189,10 @@ pub const STEPS: [Step; 11] = [
                Bild.",
         goals: &[
             (Goal::AnalysisOpen, "Fenster „Analyse“ geöffnet"),
-            (Goal::SecondDossier, "Dossier einer zweiten Gemeinschaft angesehen"),
+            (
+                Goal::SecondDossier,
+                "Dossier einer zweiten Gemeinschaft angesehen",
+            ),
         ],
         pauses: true,
     },
@@ -396,7 +408,10 @@ impl TutorialUi {
             // selbst wählt.
             Goal::OwnWorld => base.picked && seen.tab == LeftTab::Overview && seen.own_world,
             Goal::MarketTab => seen.tab == LeftTab::Market && seen.system.is_some(),
-            Goal::PriceChart => base.chart.as_ref().is_some_and(|chart| *chart != seen.chart),
+            Goal::PriceChart => base
+                .chart
+                .as_ref()
+                .is_some_and(|chart| *chart != seen.chart),
             Goal::ProductionTab => seen.tab == LeftTab::Production && seen.own_world,
             Goal::ChainsOpen => seen.chains,
             Goal::TimeRuns => !seen.paused,
@@ -409,7 +424,10 @@ impl TutorialUi {
             Goal::Proposal => self.sent.contains(&Sent::Proposal),
             Goal::AnalysisOpen => seen.analysis,
             Goal::SecondDossier => {
-                seen.analysis && seen.dossier.is_some() && base.dossier.is_some() && seen.dossier != base.dossier
+                seen.analysis
+                    && seen.dossier.is_some()
+                    && base.dossier.is_some()
+                    && seen.dossier != base.dossier
             }
             Goal::EndingsOpen => seen.endings,
             Goal::FinanceOpen => seen.finance,
@@ -449,7 +467,11 @@ impl TutorialUi {
             }
         }
         self.baseline = Some(base);
-        if STEPS[step].goals.iter().all(|(goal, _)| self.ticked.contains(goal)) {
+        if STEPS[step]
+            .goals
+            .iter()
+            .all(|(goal, _)| self.ticked.contains(goal))
+        {
             let left = self.cheer.unwrap_or(CHEER_SECONDS) - seconds;
             if left <= 0.0 && self.cheer.is_some() {
                 self.marks[step] = Mark::Done;
@@ -677,7 +699,10 @@ mod tests {
     fn a_step_ticks_off_only_when_its_goals_are_met_and_then_after_a_moment() {
         let mut tutorial = TutorialUi::fresh();
         let mut now = seen();
-        assert!(tutorial.observe(&now, 0.02), "der erste Schritt hält die Zeit an");
+        assert!(
+            tutorial.observe(&now, 0.02),
+            "der erste Schritt hält die Zeit an"
+        );
         settle(&mut tutorial, &now);
         assert_eq!(tutorial.current(), Some(0), "nichts getan, nichts abgehakt");
         now.camera.0.x += 200.0;
@@ -687,7 +712,11 @@ mod tests {
         now.system = Some(SystemId(4));
         tutorial.observe(&now, 0.02);
         assert!(tutorial.cheering());
-        assert_eq!(tutorial.current(), Some(0), "der erfüllte Schritt bleibt kurz stehen");
+        assert_eq!(
+            tutorial.current(),
+            Some(0),
+            "der erfüllte Schritt bleibt kurz stehen"
+        );
         settle(&mut tutorial, &now);
         assert_eq!(tutorial.current(), Some(1));
         assert_eq!(tutorial.marks[0], Mark::Done);
@@ -709,7 +738,11 @@ mod tests {
         tutorial.observe(&now, 0.02);
         now.picked = false;
         settle(&mut tutorial, &now);
-        assert_eq!(tutorial.marks[1], Mark::Done, "ein Klick auf die eigene Welt genügt");
+        assert_eq!(
+            tutorial.marks[1],
+            Mark::Done,
+            "ein Klick auf die eigene Welt genügt"
+        );
     }
 
     #[test]
@@ -794,7 +827,9 @@ mod tests {
         );
         let galaxy = sim.galaxy();
         let polities = sim.polities();
-        let home = galaxy.planet(polities.get(me).capital.expect("Hauptwelt")).system;
+        let home = galaxy
+            .planet(polities.get(me).capital.expect("Hauptwelt"))
+            .system;
         let mut jumps = vec![u32::MAX; galaxy.systems.len()];
         jumps[home.index()] = 0;
         let mut queue = std::collections::VecDeque::from([home]);
@@ -814,7 +849,10 @@ mod tests {
             .map(|capital| jumps[galaxy.planet(capital).system.index()])
             .min()
             .expect("Nachbarn");
-        assert!(nearest >= 4, "nächste fremde Hauptwelt {nearest} Sprünge entfernt");
+        assert!(
+            nearest >= 4,
+            "nächste fremde Hauptwelt {nearest} Sprünge entfernt"
+        );
         let room = galaxy
             .planets
             .iter()
@@ -824,6 +862,9 @@ mod tests {
                     && planet.habitability >= 0.4
             })
             .count();
-        assert!(room >= 4, "{room} gut bewohnbare freie Welten in zwei Sprüngen");
+        assert!(
+            room >= 4,
+            "{room} gut bewohnbare freie Welten in zwei Sprüngen"
+        );
     }
 }

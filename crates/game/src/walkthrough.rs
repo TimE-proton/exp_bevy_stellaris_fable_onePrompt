@@ -346,7 +346,11 @@ fn wait_for_step(game: &mut TestGame, next: usize) {
         }
         game.frames(1);
     }
-    assert_eq!(tutorial_step(game), Some(next), "der Begleiter ist weitergegangen");
+    assert_eq!(
+        tutorial_step(game),
+        Some(next),
+        "der Begleiter ist weitergegangen"
+    );
     let marks = game.resource::<UiState>().tutorial.marks;
     assert!(
         marks[..next].iter().all(|mark| *mark == Mark::Done),
@@ -362,7 +366,12 @@ fn wait_for_step(game: &mut TestGame, next: usize) {
 /// Ohne Zutun bleibt der Schritt stehen: Nichts hakt sich ab, was der Spieler nicht tat.
 fn stays_put(game: &mut TestGame, step: usize) {
     game.frames(70);
-    assert_eq!(tutorial_step(game), Some(step), "Schritt {} wartet", step + 1);
+    assert_eq!(
+        tutorial_step(game),
+        Some(step),
+        "Schritt {} wartet",
+        step + 1
+    );
 }
 
 /// Ein Neuling folgt der Einführung: vom Knopf im Hauptmenü über alle elf Schritte, jeder mit
@@ -384,9 +393,17 @@ fn a_newcomer_follows_the_tutorial_from_the_menu_to_the_end() {
     // 1 Die Karte: verschieben, dann ein anderes System anklicken.
     wait_for_step(&mut game, 0);
     stays_put(&mut game, 0);
-    game.drag(MouseButton::Right, Vec2::new(800.0, 400.0), Vec2::new(-60.0, 30.0));
+    game.drag(
+        MouseButton::Right,
+        Vec2::new(800.0, 400.0),
+        Vec2::new(-60.0, 30.0),
+    );
     game.frames(3);
-    assert!(game.resource::<UiState>().tutorial.ticked(tutorial::Goal::MapMoved));
+    assert!(
+        game.resource::<UiState>()
+            .tutorial
+            .ticked(tutorial::Goal::MapMoved)
+    );
     let other = {
         let galaxy = game.resource::<Galaxy>().clone();
         galaxy
@@ -542,8 +559,14 @@ fn a_newcomer_follows_the_tutorial_from_the_menu_to_the_end() {
                 && entry.outcome == sim::command::CommandOutcome::Applied
         })
     };
-    assert!(applied(|command| matches!(command, sim::command::SimCommand::BuildShip { .. })));
-    assert!(applied(|command| matches!(command, sim::command::SimCommand::Propose { .. })));
+    assert!(applied(|command| matches!(
+        command,
+        sim::command::SimCommand::BuildShip { .. }
+    )));
+    assert!(applied(|command| matches!(
+        command,
+        sim::command::SimCommand::Propose { .. }
+    )));
     assert!(applied(|command| matches!(
         command,
         sim::command::SimCommand::SetResearchTarget { .. }
@@ -579,7 +602,10 @@ fn the_tutorial_can_be_skipped_hidden_reopened_saved_and_ended() {
     game.click_on(SHOW);
     game.frames(2);
     assert!(game.text(tutorial::STEPS[1].title).is_some());
-    assert!(game.button(SHOW).is_none(), "solange er steht, bietet die Hilfe nichts an");
+    assert!(
+        game.button(SHOW).is_none(),
+        "solange er steht, bietet die Hilfe nichts an"
+    );
     game.key(KeyCode::F1);
 
     // Gespeichert und geladen geht es beim selben Schritt weiter, auch nach dem Ende.
@@ -597,7 +623,10 @@ fn the_tutorial_can_be_skipped_hidden_reopened_saved_and_ended() {
     assert!(!game.resource::<UiState>().tutorial.active);
     assert!(game.text(tutorial::STEPS[1].title).is_none());
     game.key(KeyCode::F1);
-    assert!(game.button(SHOW).is_none(), "nach dem Ende gibt es nichts zu zeigen");
+    assert!(
+        game.button(SHOW).is_none(),
+        "nach dem Ende gibt es nichts zu zeigen"
+    );
     game.key(KeyCode::F1);
     game.key(KeyCode::F9);
     game.frames(6);
@@ -653,7 +682,9 @@ fn the_tutorial_guide_fits_beside_the_map_at_both_sizes() {
                 // Ein breites Fenster bleibt links des Begleiters und deckt ihn nicht zu.
                 game.key(KeyCode::F2);
                 game.frames(3);
-                let window = game.window_rect(crate::ui::diplomacy::TITLE).expect("Fenster");
+                let window = game
+                    .window_rect(crate::ui::diplomacy::TITLE)
+                    .expect("Fenster");
                 let heading = game.text(tutorial::TITLE).expect("Überschrift");
                 assert!(
                     window.right() <= heading.x - 30.0,

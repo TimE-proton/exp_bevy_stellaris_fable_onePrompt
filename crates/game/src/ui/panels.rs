@@ -354,7 +354,9 @@ pub fn in_game(
                 ui.add_space(6.0);
                 if ui
                     .button(RichText::new(crate::tutorial::SHOW).color(ACCENT))
-                    .on_hover_text("Zeigt den Begleiter der Einführung wieder in der rechten Tafel.")
+                    .on_hover_text(
+                        "Zeigt den Begleiter der Einführung wieder in der rechten Tafel.",
+                    )
                     .clicked()
                 {
                     tutorial.open = true;
