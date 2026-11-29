@@ -527,7 +527,7 @@ mod tests {
         run_fast(&mut game, 4);
         quit_to_menu(&mut game);
 
-        // Aus dem Hauptmenü geladen, wie mit „Letzten Spielstand laden“.
+        // Aus dem Hauptmenü geladen, wie mit „Weiterspielen“.
         game.send(SessionRequest::Load(small_save.clone()));
         game.frames(4);
         assert_eq!(game.state(), AppState::InGame);
