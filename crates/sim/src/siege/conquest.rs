@@ -48,6 +48,33 @@ struct Loot {
     firms: Money,
 }
 
+/// Was eine Plünderung der Welt heute einbrächte, in Credits: der Anteil `sack_share` der
+/// Kassen ihrer Haushalte, ihrer Firmen und ihrer Elite, wie [`sack`] ihn nähme.
+pub fn sack_value(
+    balance: &SiegeBalance,
+    economy: &Economy,
+    finance: &Finance,
+    planet: PlanetId,
+) -> f64 {
+    let share = balance.sack_share.clamp(0.0, 1.0);
+    let Some(local) = economy.planets.get(planet.index()) else {
+        return 0.0;
+    };
+    let cash = local.households.max(0)
+        + local
+            .firms
+            .iter()
+            .map(|firm| firm.cash.max(0))
+            .sum::<Money>()
+        + finance
+            .elites
+            .get(planet.index())
+            .copied()
+            .unwrap_or(0)
+            .max(0);
+    to_credits(cash) * share
+}
+
 /// Plündert eine eroberte Welt: Der Anteil `sack_share` der Kassen ihrer Haushalte, ihrer
 /// Firmen und ihrer Elite geht an die Staatskasse des Eroberers. Geld wird nur verschoben.
 fn sack(
@@ -364,12 +391,14 @@ mod tests {
         panic!("die Welt fiel nicht in der Frist");
     }
 
+    /// Schifft Truppen ein, mit Nachschub für die längste Belagerung der Prüfungen: An
+    /// Bord zehren sie davon.
     fn embark(scene: &mut Scene, fleet: FleetId, troops: f64) {
         scene.state.sieges.embarked.insert(
             fleet,
             Embarked {
                 troops,
-                supply: 0.0,
+                supply: 1000.0 * troops,
             },
         );
     }

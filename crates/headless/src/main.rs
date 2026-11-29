@@ -46,6 +46,10 @@ enum Command {
         /// Nur die Zusammenfassung, keine Chronik.
         #[arg(long)]
         quiet: bool,
+        /// Statt der letzten Einträge jeden Eintrag der Chronik zu Diplomatie, Krieg und
+        /// Ende über die ganze Partie, mit den Bildern der Dossiers je Jahrzehnt.
+        #[arg(long)]
+        trace: bool,
         /// Kriege, Bestellungen und Flottenprogramme nach Drehbuch.
         #[command(flatten)]
         script: script::ScriptArgs,
@@ -111,6 +115,44 @@ enum Command {
     Siege(siege::SiegeArgs),
 }
 
+/// Eine Partie in Monatsschritten, die jeden neuen Eintrag der Chronik zu Diplomatie,
+/// Krieg und Ende ausgibt (die Chronik selbst hält nur die letzten Einträge).
+fn trace_run(
+    data: &GameData,
+    seed: u64,
+    days: u64,
+    script: &sim::harness::WarScript,
+) -> (Headless, Option<String>) {
+    use sim::chronicle::{Chronicle, ChronicleKind};
+    let mut sim = Headless::new(data.clone(), SimConfig { seed, player: None });
+    let mut violation = None;
+    let mut done = 0;
+    let mut seen = 0u64;
+    while done < days && sim.outcome().is_none() {
+        let step = 30.min(days - done);
+        script.run_until(&mut sim, done + step, false);
+        done += step;
+        for entry in &sim.world().resource::<Chronicle>().entries {
+            if entry.tick < seen
+                || !matches!(
+                    entry.kind,
+                    ChronicleKind::Diplomacy | ChronicleKind::War | ChronicleKind::End
+                )
+            {
+                continue;
+            }
+            println!("{}  {}", date_of_tick(entry.tick), entry.text);
+        }
+        seen = done * sim::clock::TICKS_PER_DAY;
+        if violation.is_none()
+            && let Err(message) = sim::harness::check_invariants(sim.world())
+        {
+            violation = Some(format!("Tag {done}: {message}"));
+        }
+    }
+    (sim, violation)
+}
+
 pub(crate) fn parse_range(text: &str) -> Result<(u64, u64), String> {
     let (start, end) = text
         .split_once("..")
@@ -141,14 +183,19 @@ fn main() -> ExitCode {
             years,
             save,
             quiet,
+            trace,
             script,
         } => {
             let script = match script.script(&data) {
                 Ok(script) => script,
                 Err(error) => return script_error(&error),
             };
-            let (sim, violation) = run_scripted(&data, seed, years * DAYS_PER_YEAR, &script);
-            if !quiet {
+            let (sim, violation) = if trace {
+                trace_run(&data, seed, years * DAYS_PER_YEAR, &script)
+            } else {
+                run_scripted(&data, seed, years * DAYS_PER_YEAR, &script)
+            };
+            if !quiet && !trace {
                 for entry in &sim.world().resource::<sim::chronicle::Chronicle>().entries {
                     println!("{}  {}", date_of_tick(entry.tick), entry.text);
                 }
@@ -354,13 +401,30 @@ fn main() -> ExitCode {
                     sieges(|s| s.ended),
                     runs.iter().map(|run| run.sieges.longest).max().unwrap_or(0)
                 );
+                let course_days = |index: usize| -> u64 {
+                    runs.iter().map(|run| run.sieges.course_days[index]).sum()
+                };
+                let all_days = (0..3).map(course_days).sum::<u64>().max(1) as f64;
+                let won_by =
+                    |index: usize| -> u32 { runs.iter().map(|run| run.sieges.won_by[index]).sum() };
                 println!(
-                    "  Seed  begonnen  erstürmt  ausgehungert  übergeben  aufgehoben  gefallen  beendet  längste  Feldzüge  Tanktage  Folge"
+                    "  Wege: Belagerungstage {:.0} % Aushungern, {:.0} % Sturm, {:.0} % Beschuss; gefallen nach dem überwiegenden Weg: Aushungern {}, Sturm {}, Beschuss {}; geplündert {} Welten, Beute {:.0} Credits",
+                    100.0 * course_days(0) as f64 / all_days,
+                    100.0 * course_days(1) as f64 / all_days,
+                    100.0 * course_days(2) as f64 / all_days,
+                    won_by(0),
+                    won_by(1),
+                    won_by(2),
+                    sieges(|s| s.sacked),
+                    runs.iter().map(|run| run.sieges.looted).sum::<f64>()
+                );
+                println!(
+                    "  Seed  begonnen  erstürmt  ausgehungert  übergeben  aufgehoben  gefallen  beendet  längste  Feldzüge  Tanktage  Folge  geplündert"
                 );
                 for run in &runs {
                     let s = &run.sieges;
                     println!(
-                        "  {:>4}  {:>8}  {:>8}  {:>12}  {:>9}  {:>10}  {:>8}  {:>7}  {:>7}  {:>8}  {:>8}  {:>5}",
+                        "  {:>4}  {:>8}  {:>8}  {:>12}  {:>9}  {:>10}  {:>8}  {:>7}  {:>7}  {:>8}  {:>8}  {:>5}  {:>10}",
                         run.seed,
                         s.begun,
                         s.stormed,
@@ -375,7 +439,8 @@ fn main() -> ExitCode {
                             .map(|polity| polity.campaigns)
                             .sum::<u32>(),
                         run.dry_fleet_days,
-                        run.dry_longest
+                        run.dry_longest,
+                        s.sacked
                     );
                 }
             }
@@ -387,7 +452,7 @@ fn main() -> ExitCode {
                 let days: u64 = runs.iter().map(|run| run.sieges.days).sum();
                 let sum = |f: fn(&RunSummary) -> u32| -> u32 { runs.iter().map(f).sum() };
                 println!(
-                    "Belagerung und Verteidigung: {} Feldzüge der KI; mittlere Dauer einer Belagerung {:.0} Tage; verlorene Verbände {:.0} der Belagerer, {:.0} der Verteidiger; {} von {} Kolonien ohne Vorräte; {} Flottentage mit leerem Tank fern eigener Häfen, längste Folge {} Tage, {} Flottentage ohne jeden eigenen Hafen",
+                    "Belagerung und Verteidigung: {} Feldzüge der KI; mittlere Dauer einer Belagerung {:.0} Tage; verlorene Verbände {:.0} der Belagerer, {:.0} der Verteidiger; {} von {} Kolonien ohne Vorräte; {} Flottentage mit leerem Tank fern eigener Häfen, längste Folge {} Tage, {} Flottentage ohne jeden eigenen Hafen; {:.1} Verbände an Bord ohne Nachschub verloren",
                     runs.iter()
                         .flat_map(|run| run.polities.iter())
                         .map(|polity| polity.campaigns)
@@ -404,6 +469,7 @@ fn main() -> ExitCode {
                     sum(|run| run.dry_fleet_days),
                     runs.iter().map(|run| run.dry_longest).max().unwrap_or(0),
                     sum(|run| run.cut_off_days),
+                    runs.iter().map(|run| run.sieges.lost_aboard).sum::<f64>(),
                 );
             }
             let endings: Vec<String> = runs
@@ -432,14 +498,14 @@ fn main() -> ExitCode {
             }
             if let Some(path) = csv {
                 let mut text = String::from(
-                    "seed,hash,days,free_planets,essentials_met,utilization,employment,price_level,price_spread,pinned_prices,freighters,polity,alive,planets,population,fleets,ships,strength,arrears,battles,ships_lost,needs_met,revenue,fleet_paid,research_paid,handout,ships_built,ships_laid_up,fleets_lost,battles_decided,battles_stalemate,battles_timed_out,battles_called_off,battles_abandoned,months_at_war,months_in_arrears,fleet_value,blockade_days,offensives,ai_applied,ai_rejected,battles_won,ending,ending_year,defense_paid,sieges_begun,sieges_stormed,sieges_starved,sieges_capitulated,sieges_lifted,worlds_fallen,communities_ended,ai_campaigns,siege_days,siege_longest,siege_troops_lost_attackers,siege_troops_lost_defenders,colonies,colonies_without_stores,dry_fleet_days,dry_longest,cut_off_days",
+                    "seed,hash,days,free_planets,essentials_met,utilization,employment,price_level,price_spread,pinned_prices,freighters,polity,alive,planets,population,fleets,ships,strength,arrears,battles,ships_lost,needs_met,revenue,fleet_paid,research_paid,handout,ships_built,ships_laid_up,fleets_lost,battles_decided,battles_stalemate,battles_timed_out,battles_called_off,battles_abandoned,months_at_war,months_in_arrears,fleet_value,blockade_days,offensives,ai_applied,ai_rejected,battles_won,ending,ending_year,defense_paid,sieges_begun,sieges_stormed,sieges_starved,sieges_capitulated,sieges_lifted,worlds_fallen,communities_ended,ai_campaigns,siege_days,siege_longest,siege_troops_lost_attackers,siege_troops_lost_defenders,colonies,colonies_without_stores,dry_fleet_days,dry_longest,cut_off_days,sieges_sacked,sieges_looted,won_starve,won_storm,won_area",
                 );
                 text.push_str(diplo::CSV_HEADER);
                 text.push('\n');
                 for run in &runs {
                     for (index, polity) in run.polities.iter().enumerate() {
                         text.push_str(&format!(
-                            "{},{:x},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{},{},{:.1},{},{},{:.1},{:.3},{},{},{:.3},{:.0},{:.0},{:.0},{:.0},{},{},{},{},{},{},{},{},{},{},{:.0},{},{},{},{},{},{},{},{:.0},{},{},{},{},{},{},{},{},{},{},{:.1},{:.1},{},{},{},{},{}{}\n",
+                            "{},{:x},{},{},{:.3},{:.3},{:.3},{:.3},{:.3},{:.3},{},{},{},{},{:.1},{},{},{:.1},{:.3},{},{},{:.3},{:.0},{:.0},{:.0},{:.0},{},{},{},{},{},{},{},{},{},{},{:.0},{},{},{},{},{},{},{},{:.0},{},{},{},{},{},{},{},{},{},{},{:.1},{:.1},{},{},{},{},{},{},{:.0},{},{},{}{}\n",
                             run.seed,
                             run.hash,
                             run.days,
@@ -505,6 +571,11 @@ fn main() -> ExitCode {
                             run.dry_fleet_days,
                             run.dry_longest,
                             run.cut_off_days,
+                            run.sieges.sacked,
+                            run.sieges.looted,
+                            run.sieges.won_by[0],
+                            run.sieges.won_by[1],
+                            run.sieges.won_by[2],
                             diplo::csv_fields(run, index)
                         ));
                     }

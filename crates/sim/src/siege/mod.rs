@@ -330,6 +330,17 @@ pub struct SiegeOrders {
     pub sack: bool,
 }
 
+impl SiegeOrders {
+    /// Der Weg, dem diese Befehle folgen.
+    pub fn course(&self) -> Course {
+        match (self.fire, self.assault) {
+            (Fire::Area, _) => Course::Area,
+            (Fire::Hold, false) => Course::Starve,
+            _ => Course::Storm,
+        }
+    }
+}
+
 /// Teil der Oberfläche eines belagerten Planeten.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Zone {
@@ -409,9 +420,26 @@ pub struct Siege {
     /// Nummer der Phase (1 bis 5), die die Chronik zuletzt genannt hat.
     #[serde(default)]
     pub phase_told: u8,
+    /// Tage mit Orbitalhoheit je Weg der stehenden Befehle (Aushungern, Sturm, Beschuss).
+    #[serde(default)]
+    pub course_days: [u32; 3],
 }
 
 impl Siege {
+    /// Der Weg, unter dem die Belagerung die meisten Tage mit Orbitalhoheit stand; ohne
+    /// solche Tage der der stehenden Befehle. Gleichstand entscheidet die Reihenfolge in
+    /// [`Course::ALL`].
+    pub fn main_course(&self) -> Course {
+        let most = self.course_days.iter().copied().max().unwrap_or(0);
+        if most == 0 {
+            return self.orders.course();
+        }
+        Course::ALL
+            .into_iter()
+            .find(|course| self.course_days[course.index()] == most)
+            .unwrap_or_else(|| self.orders.course())
+    }
+
     /// Anteil des Belagerers an den Betrieben der Welt (0..1).
     pub fn stake(&self) -> f64 {
         self.stakes
@@ -586,6 +614,15 @@ pub enum Course {
 
 impl Course {
     pub const ALL: [Course; 3] = [Course::Starve, Course::Storm, Course::Area];
+
+    /// Stelle in [`Course::ALL`].
+    pub fn index(self) -> usize {
+        match self {
+            Course::Starve => 0,
+            Course::Storm => 1,
+            Course::Area => 2,
+        }
+    }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -765,6 +802,16 @@ pub struct SiegeStats {
     pub fallen: u32,
     #[serde(default)]
     pub ended: u32,
+    /// Belagerungstage mit Orbitalhoheit nach dem Weg der stehenden Befehle (Aushungern,
+    /// Sturm, Beschuss) und gefallene Welten nach dem Weg, der die meisten dieser Tage
+    /// galt ([`Siege::main_course`]).
+    #[serde(default)]
+    pub course_days: [u64; 3],
+    #[serde(default)]
+    pub won_by: [u32; 3],
+    /// Verbände, die an Bord ohne Nachschub verloren gingen.
+    #[serde(default)]
+    pub lost_aboard: f64,
 }
 
 impl SiegeStats {
@@ -782,8 +829,12 @@ impl SiegeStats {
         self.stormed + self.starved + self.capitulated
     }
 
-    /// Verbucht das Ende einer Belagerung nach `days` Tagen.
-    pub fn record(&mut self, outcome: Outcome, days: u64) {
+    /// Verbucht das Ende einer Belagerung nach `days` Tagen, die überwiegend dem Weg
+    /// `course` folgte.
+    pub fn record(&mut self, outcome: Outcome, days: u64, course: Course) {
+        if outcome != Outcome::Lifted {
+            self.won_by[course.index()] += 1;
+        }
         match outcome {
             Outcome::Stormed => self.stormed += 1,
             Outcome::Starved => self.starved += 1,
@@ -821,6 +872,16 @@ pub struct Sieges {
     /// Beginn und Ende einer Blockade, und eine Einschließung hält daran durch ein Gefecht.
     #[serde(default)]
     pub closed: BTreeSet<SystemId>,
+    /// Seit welchem Tag jedes gesperrte System gesperrt ist, und welche Sperren die
+    /// Chronik gemeldet hat (siehe `day::BLOCKADE_TELL_DAYS`).
+    #[serde(default)]
+    pub closed_since: BTreeMap<SystemId, u64>,
+    #[serde(default)]
+    pub closed_told: BTreeSet<SystemId>,
+    /// Flotten, deren Truppen an Bord hungern und deren Hunger die Chronik schon gemeldet
+    /// hat: Gemeldet wird einmal, bis die Truppen wieder Nachschub haben.
+    #[serde(default)]
+    pub hungry: BTreeSet<FleetId>,
 }
 
 impl Sieges {
@@ -962,6 +1023,7 @@ impl Sieges {
             stats.lost_attackers,
             stats.lost_defenders,
             stats.looted,
+            stats.lost_aboard,
         ]
         .into_iter()
         .any(|value| !sound(value))
@@ -1013,9 +1075,11 @@ pub fn close(
     if let Some(region) = finance.regions.get_mut(planet.index()) {
         region.besieged = false;
     }
-    sieges
-        .stats
-        .record(outcome, day.saturating_sub(siege.started_day));
+    sieges.stats.record(
+        outcome,
+        day.saturating_sub(siege.started_day),
+        siege.main_course(),
+    );
     Some(siege)
 }
 
@@ -1192,6 +1256,49 @@ mod tests {
 
     fn data() -> GameData {
         GameData::load_workspace().unwrap()
+    }
+
+    #[test]
+    fn a_fall_counts_for_the_course_that_held_most_days_under_orbit_control() {
+        use crate::siege::orbit::testing::Scene;
+        let mut scene = Scene::new();
+        scene.day();
+        let planet = scene.planet;
+        let siege = scene.state.sieges.active.get_mut(&planet).unwrap();
+        // Ohne Tage mit Orbitalhoheit zählt der Weg der stehenden Befehle.
+        siege.orders.fire = Fire::Hold;
+        siege.orders.assault = true;
+        siege.course_days = [0; 3];
+        assert_eq!(siege.main_course(), Course::Storm);
+        // Sonst der Weg mit den meisten Tagen, auch wenn am Ende gestürmt wird.
+        siege.course_days = [40, 3, 0];
+        assert_eq!(siege.main_course(), Course::Starve);
+        siege.course_days = [2, 9, 9];
+        assert_eq!(siege.main_course(), Course::Storm);
+        siege.course_days = [2, 9, 10];
+        assert_eq!(siege.main_course(), Course::Area);
+        // Gezählt wird der Fall unter dem Weg mit den meisten Tagen; eine Aufhebung zählt
+        // für keinen Weg.
+        siege.course_days = [40, 3, 0];
+        let state = &mut scene.state;
+        let before = state.sieges.stats.won_by;
+        let stormed = state.sieges.stats.count(Outcome::Stormed);
+        close(
+            &mut state.sieges,
+            &mut state.finance,
+            planet,
+            Outcome::Stormed,
+            100,
+        )
+        .unwrap();
+        let stats = &state.sieges.stats;
+        assert_eq!(stats.won_by[Course::Starve.index()], before[0] + 1);
+        assert_eq!(stats.won_by[Course::Storm.index()], before[1]);
+        assert_eq!(stats.count(Outcome::Stormed), stormed + 1);
+        let mut stats = SiegeStats::default();
+        stats.record(Outcome::Lifted, 10, Course::Storm);
+        stats.record(Outcome::Starved, 10, Course::Area);
+        assert_eq!(stats.won_by, [0, 0, 1]);
     }
 
     #[test]
@@ -1453,7 +1560,10 @@ mod tests {
             .sieges
             .grievances
             .insert((PolityId(1), PolityId(2)), 1234.5);
-        state.sieges.stats.record(Outcome::Lifted, 40);
+        state
+            .sieges
+            .stats
+            .record(Outcome::Lifted, 40, Course::Starve);
         assert_eq!(state.sieges.find_anomaly(state.galaxy.planets.len()), None);
 
         let save = SaveGame {

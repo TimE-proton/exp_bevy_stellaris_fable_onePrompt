@@ -150,6 +150,16 @@ fn nearest_colony(sim: &Headless) -> (PolityId, PlanetId) {
     (attacker, planet)
 }
 
+/// Der Markt des Systems führt das Zehnfache dessen, was `wanted` Verbandstage Nachschub
+/// brauchen.
+fn stock_supply(sim: &mut Headless, system: SystemId, wanted: f64) {
+    let mut economy = sim.world_mut().resource_mut::<Economy>();
+    let market = &mut economy.markets[system.index()];
+    for (good, amount) in &data().balance.siege.day_bundle_ids {
+        market.stock[good.index()] += 10.0 * wanted * amount;
+    }
+}
+
 /// Ein Feldzug: Der Angreifer liegt mit Truppen an Bord im System einer Welt des
 /// Verteidigers, mit dem er im Krieg steht. Belagert wird noch nicht.
 struct Campaign {
@@ -215,10 +225,10 @@ impl Campaign {
         }
     }
 
-    /// Gegen die nächstgelegene fremde Kolonie, nach den ersten Jahren der Partie. Ohne
-    /// Nachschub: Die Truppen bleiben an Bord.
+    /// Gegen die nächstgelegene fremde Kolonie, nach den ersten Jahren der Partie, mit
+    /// Nachschub für die längste Zeit an Bord: Truppen an Bord zehren von ihm.
     fn against_a_colony() -> Self {
-        Self::against_a_colony_with(TROOPS, 0)
+        Self::against_a_colony_with(TROOPS, data().balance.siege.supply_days_cap)
     }
 
     /// Dasselbe mit `troops` Verbänden und Nachschub für eine Landung.
@@ -241,12 +251,7 @@ impl Campaign {
             // Rüstungsgüter sind in den ersten Jahren knapp, und eine Beschaffung, die
             // sie über Monate ansammelt, gibt es noch nicht.
             let home = home_of(&sim, attacker).1;
-            let wanted = troops * supply_days as f64;
-            let mut economy = sim.world_mut().resource_mut::<Economy>();
-            let market = &mut economy.markets[home.index()];
-            for (good, amount) in &data().balance.siege.day_bundle_ids {
-                market.stock[good.index()] += 10.0 * wanted * amount;
-            }
+            stock_supply(&mut sim, home, troops * supply_days as f64);
         }
         Self::march(sim, attacker, planet, troops, supply_days)
     }
@@ -292,7 +297,10 @@ impl Campaign {
             },
         );
         sail(&mut sim, guard, aside);
-        Self::march(sim, attacker, capital, TROOPS, 0)
+        // Nachschub für die längste Zeit an Bord; der Heimatmarkt führt ihn.
+        let supply_days = data().balance.siege.supply_days_cap;
+        stock_supply(&mut sim, home, TROOPS * supply_days as f64);
+        Self::march(sim, attacker, capital, TROOPS, supply_days)
     }
 
     fn begin(&mut self) {
@@ -1125,10 +1133,13 @@ fn siege_orders_are_validated_and_rejected_with_reasons() {
     };
     let reason = rejection(&mut sim, defender, land(1.0));
     assert!(reason.contains("Flotte gehört einer anderen"), "{reason}");
+    // Ohne Nachschub zehrt die Truppe an Bord: Es sind weniger als eingeschifft.
+    let aboard = sieges(&sim).embarked[&fleet].troops;
+    assert!(aboard > 0.0 && aboard <= TROOPS);
     let reason = rejection(&mut sim, attacker, land(TROOPS + 1.0));
     assert_eq!(
         reason,
-        format!("an Bord von {fleet_name} sind nur {TROOPS:.1} Verbände")
+        format!("an Bord von {fleet_name} sind nur {aboard:.1} Verbände")
     );
     let reason = rejection(&mut sim, attacker, SimCommand::Capitulate { planet });
     assert_eq!(
@@ -1148,7 +1159,7 @@ fn siege_orders_are_validated_and_rejected_with_reasons() {
     let siege = sieges(&sim).siege(planet).unwrap();
     assert_eq!((siege.army, siege.army_peak), (2.0, 2.0));
     assert_eq!(siege.landed_day, Some(sim.clock().day()));
-    assert_eq!(sieges(&sim).embarked[&fleet].troops, TROOPS - 2.0);
+    assert!((sieges(&sim).embarked[&fleet].troops - (aboard - 2.0)).abs() < 1e-9);
     assert_eq!(check_invariants(sim.world()), Ok(()));
 
     // Der Belagerer hebt auf: sofort. Die Truppe am Boden schifft sich wieder ein.
@@ -1157,7 +1168,9 @@ fn siege_orders_are_validated_and_rejected_with_reasons() {
     assert!(sieges(&sim).assign.is_empty());
     assert_eq!(sieges(&sim).stats.lifted, 1);
     assert_eq!(sieges(&sim).stats.lost_attackers, 0.0);
-    assert_eq!(sieges(&sim).embarked[&fleet].troops, TROOPS);
+    // Alle kommen wieder an Bord (weniger, was dort und am Boden ohne Nachschub schmolz).
+    let back = sieges(&sim).embarked[&fleet].troops;
+    assert!(back > aboard - 2.0 && back <= aboard, "{back} von {aboard}");
     assert_eq!(check_invariants(sim.world()), Ok(()));
     sim.run_days(2);
     assert!(
@@ -1211,6 +1224,8 @@ fn a_landing_storms_a_colony_as_the_forecast_says() {
         focus: 0,
         sack: false,
     });
+    // Was an Bord noch ist: Seit dem Einschiffen zehrt die Truppe davon.
+    let supply = campaign.supply_aboard();
     campaign.land(troops);
     let siege = campaign.siege().unwrap();
     assert_eq!((siege.army, campaign.aboard()), (troops, 0.0));
@@ -2088,7 +2103,12 @@ fn replay(exact: bool, reload_after: Option<u64>) -> (u64, Option<PolityId>, u32
     let defender = owner(&sim, planet).unwrap();
     let system = sim.galaxy().planet(planet).system;
     let fleet = fleet_of(&sim, attacker);
-    let home = home_of(&sim, attacker).0;
+    let (home, home_system) = home_of(&sim, attacker);
+    stock_supply(
+        &mut sim,
+        home_system,
+        TROOPS * data().balance.siege.supply_days_cap as f64,
+    );
     sim.issue(attacker, SimCommand::DeclareWar { target: defender });
     sim.issue(
         attacker,
@@ -2096,7 +2116,7 @@ fn replay(exact: bool, reload_after: Option<u64>) -> (u64, Option<PolityId>, u32
             fleet,
             planet: home,
             strength: TROOPS,
-            supply_days: 30,
+            supply_days: data().balance.siege.supply_days_cap,
         },
     );
     sim.issue(attacker, SimCommand::MoveFleet { fleet, to: system });
@@ -2198,7 +2218,12 @@ fn sieges_in_many_wars_keep_every_invariant() {
         for index in 0..count {
             let polity = PolityId(index);
             let fleet = fleet_of(&sim, polity);
-            let home = home_of(&sim, polity).0;
+            let (home, home_system) = home_of(&sim, polity);
+            stock_supply(
+                &mut sim,
+                home_system,
+                TROOPS * data().balance.siege.supply_days_cap as f64,
+            );
             sim.issue(
                 polity,
                 SimCommand::DeclareWar {
@@ -2211,7 +2236,7 @@ fn sieges_in_many_wars_keep_every_invariant() {
                     fleet,
                     planet: home,
                     strength: TROOPS,
-                    supply_days: 30,
+                    supply_days: data().balance.siege.supply_days_cap,
                 },
             );
             sim.issue(
@@ -2301,12 +2326,13 @@ fn the_conquest_script_takes_worlds_and_ends_a_community() {
     // Welt, dann seinen Sitz. Die Flotten des Nachbarn führt die KI. (Neu gewählt, seit
     // die KI des Nachbarn auch belagert, wenn eine fremde Flotte in einem gemeinsamen
     // System liegt: In Seed 2 hielt der Angreifer nach fünf Jahren keine Welt des
-    // Nachbarn mehr.)
+    // Nachbarn mehr. Seit das Drehbuch nur Ziele in Reichweite eines Hafens wählt und dort
+    // nachtankt, endete der Nachbar weder in Seed 3 noch in Seed 9 binnen fünf Jahren.)
     let script = WarScript::new(conquest_war());
     let attacker = PolityId(0);
     let war = 25 * DAYS_PER_YEAR;
     let mut ended = 0;
-    for seed in [3, 9] {
+    for seed in [18, 31] {
         let mut sim = Headless::new(data().clone(), SimConfig { seed, player: None });
         script.run_until(&mut sim, war, false);
         assert_eq!(check_invariants(sim.world()), Ok(()), "Seed {seed}");

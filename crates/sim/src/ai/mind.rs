@@ -134,6 +134,18 @@ impl Minds {
         }
     }
 
+    /// Ein Freistaat trägt die Grundhaltung seiner Herkunft, wie er ihre Kultur trägt: Er
+    /// beginnt mit ihrem Anker, ohne ihre Pläne.
+    pub(crate) fn inherit(&mut self, child: PolityId, parent: PolityId) {
+        let Some(anchor) = self.list.get(parent.index()).map(|mind| mind.anchor) else {
+            return;
+        };
+        if let Some(mind) = self.list.get_mut(child.index()) {
+            mind.anchor = anchor;
+            mind.weights = anchor;
+        }
+    }
+
     pub fn len(&self) -> usize {
         self.list.len()
     }

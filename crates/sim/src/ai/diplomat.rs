@@ -35,7 +35,7 @@ use super::mind::{Plan, PlanKind};
 use super::{AiState, MilitaryMode};
 use crate::clock::{DAYS_PER_YEAR, TICKS_PER_DAY};
 use crate::command::{CommandQueue, CommandSource, SimCommand};
-use crate::data::{ArchetypeDef, GameData};
+use crate::data::{ArchetypeDef, DiplomacyLevers, GameData};
 use crate::diplomacy::occasion::{
     ACCEPT, Answering, BIND, Occasion, STRIKE, SUBJUGATE, strike_ready, u_accept, win_chance,
 };
@@ -692,6 +692,50 @@ fn seek_shelter(
     }
 }
 
+/// Welche Art Frieden eine Gemeinschaft anbietet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PeaceChoice {
+    /// Die Unterwerfung des Gegners.
+    Subjugate,
+    /// Tribut und Abtretungen des Gegners, so weit das Band reicht.
+    Demand,
+    /// Eigener Tribut: Wer deutlich zurückliegt, kauft sich frei.
+    Tribute,
+    /// Frieden ohne Bedingungen.
+    White,
+}
+
+/// Die Wahl hinter [`seek_peace`], aus Band, Vorsprung, Müdigkeit und Kriegsdauer.
+/// `chance` schätzt die Aussicht auf den Sieg; gefragt wird sie nur, wenn es darauf
+/// ankommt.
+fn peace_choice(
+    band: &war::TermsBand,
+    pressing: bool,
+    lead: f32,
+    weary: f64,
+    months: u32,
+    levers: &DiplomacyLevers,
+    chance: impl FnOnce() -> f32,
+) -> Option<PeaceChoice> {
+    // Wer vorn liegt, fordert, was das Band erlaubt, auch müde: Ein Kriegsziel endet nicht
+    // ohne Ertrag, solange der Vorsprung reicht.
+    if band.subjugation {
+        Some(PeaceChoice::Subjugate)
+    } else if band.concessions && !pressing {
+        Some(PeaceChoice::Demand)
+    } else if lead <= -levers.terms_tribute {
+        // Wer deutlich zurückliegt, kauft sich mit Tribut frei: Ein Frieden ohne
+        // Bedingungen gilt nur, wo keiner deutlich vorn liegt.
+        Some(PeaceChoice::Tribute)
+    } else if weary >= 50.0 && !band.concessions {
+        Some(PeaceChoice::White)
+    } else if months >= levers.status_quo_months && lead.abs() < levers.terms_tribute {
+        (chance() < 0.5 && !pressing).then_some(PeaceChoice::White)
+    } else {
+        None
+    }
+}
+
 /// Frieden nach Bilanz, Kriegsziel und Müdigkeit.
 fn seek_peace(
     ground: &Ground,
@@ -744,23 +788,77 @@ fn seek_peace(
     let pressing = aim == Some(WarAim::Subjugation)
         && months < levers.war_max_months / 2
         && (weary < 50.0 || lead >= levers.terms_tribute);
-    // Wer vorn liegt, fordert, was das Band erlaubt, auch müde: Ein Kriegsziel endet nicht
-    // ohne Ertrag, solange der Vorsprung reicht.
-    let terms = if band.subjugation {
-        Some(yield_to(other, true))
-    } else if band.concessions && !pressing {
-        Some(demand())
-    } else if lead <= -2.0 * levers.terms_tribute {
-        Some(yield_to(me, false))
-    } else if lead <= -levers.terms_tribute || (weary >= 50.0 && !band.concessions) {
-        Some(PeaceTerms::white())
-    } else if months >= levers.status_quo_months && lead.abs() < levers.terms_tribute {
+    let terms = peace_choice(&band, pressing, lead, weary, months, levers, || {
         let picture = ground.picture(Perspective::Own, me, other);
-        (win_chance(&picture, profile, levers) < 0.5 && !pressing).then(PeaceTerms::white)
-    } else {
-        None
-    };
+        win_chance(&picture, profile, levers)
+    })
+    .map(|choice| match choice {
+        PeaceChoice::Subjugate => yield_to(other, true),
+        PeaceChoice::Demand => demand(),
+        PeaceChoice::Tribute => yield_to(me, false),
+        PeaceChoice::White => PeaceTerms::white(),
+    });
     if let Some(terms) = terms.filter(|terms| !last_stand || terms.subjugate) {
         offer(ground, queue, me, other, Deal::Peace(terms));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_clear_deficit_buys_peace_with_tribute_not_with_a_white_peace() {
+        let data = GameData::load_workspace().unwrap();
+        let levers = &data.diplomacy.levers;
+        let open = war::TermsBand {
+            concessions: false,
+            cede_share: 0.0,
+            subjugation: false,
+        };
+        let tribute = levers.terms_tribute;
+        let months = levers.peace_min_months;
+        let choose =
+            |lead: f32, weary: f64| peace_choice(&open, false, lead, weary, months, levers, || 0.0);
+        // Zwischen dem einfachen und dem doppelten Rückstand: Tribut, auch müde.
+        for lead in [-tribute, -1.5 * tribute, -2.0 * tribute + 0.01] {
+            assert_eq!(choose(lead, 0.0), Some(PeaceChoice::Tribute), "{lead}");
+            assert_eq!(choose(lead, 80.0), Some(PeaceChoice::Tribute), "{lead}");
+        }
+        // Knapp darüber, müde: Frieden ohne Bedingungen.
+        assert_eq!(choose(-tribute + 0.5, 80.0), Some(PeaceChoice::White));
+        // Wer nichts zu fordern hat und nicht müde ist, wartet vor status_quo_months.
+        assert_eq!(choose(0.0, 0.0), None);
+        // Nach status_quo_months entscheidet die Aussicht auf den Sieg.
+        let late = levers.status_quo_months;
+        assert_eq!(
+            peace_choice(&open, false, 0.0, 0.0, late, levers, || 0.2),
+            Some(PeaceChoice::White)
+        );
+        assert_eq!(
+            peace_choice(&open, false, 0.0, 0.0, late, levers, || 0.8),
+            None
+        );
+        // Wer fordern darf, fordert; wer auf Unterwerfung drängt, noch nicht.
+        let ahead = war::TermsBand {
+            concessions: true,
+            ..open
+        };
+        assert_eq!(
+            peace_choice(&ahead, false, tribute, 80.0, months, levers, || 0.0),
+            Some(PeaceChoice::Demand)
+        );
+        assert_eq!(
+            peace_choice(&ahead, true, tribute, 0.0, months, levers, || 0.0),
+            None
+        );
+        let crushing = war::TermsBand {
+            subjugation: true,
+            ..ahead
+        };
+        assert_eq!(
+            peace_choice(&crushing, true, 50.0, 0.0, months, levers, || 0.0),
+            Some(PeaceChoice::Subjugate)
+        );
     }
 }

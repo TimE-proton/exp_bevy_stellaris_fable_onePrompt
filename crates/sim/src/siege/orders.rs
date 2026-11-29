@@ -4,9 +4,10 @@
 //! Tagesschritt rechnet mit dem, was sie hinterlassen.
 
 use super::day::{lift, take_troops, weary};
+use super::orbit::Carrier;
 use super::step::land;
 use super::{Conquest, Orbit, Outcome, Posture, SiegeOrders, Sieges, ZoneKind, occupation_force};
-use crate::chronicle::Chronicle;
+use crate::chronicle::{Chronicle, ChronicleKind};
 use crate::clock::TICKS_PER_DAY;
 use crate::data::GameData;
 use crate::diplomacy::Diplomacy;
@@ -259,6 +260,104 @@ fn buy_supply(
     economy.want(polity, Claim::Defense, to_money(affordable * cost));
     economy.book_paid(polity, Claim::Defense, spent);
     sets
+}
+
+/// Tagesbeginn: Truppen an Bord zehren von ihrem Nachschub, je Verband und Tag
+/// `army_idle_supply` Verbandstage wie eine Truppe am Boden ohne Gefecht. Liegt ihre
+/// Flotte in einem Hafen ([`Carrier::port`]), füllt der Staat den Nachschub vorher am
+/// Markt des Systems auf `aboard_supply_days` Tage auf, soweit Ware und Rüstungsetat
+/// reichen. Fehlt er, schmilzt die Truppe um `strand_rate` je Tag, außer im eigenen Hafen
+/// ([`Carrier::home`]), wo sie von der Welt lebt; dass die letzte Ration verzehrt ist,
+/// meldet die Chronik einmal je Hunger. Gibt die verlorenen Verbände zurück.
+pub fn feed_embarked(
+    data: &GameData,
+    economy: &mut Economy,
+    sieges: &mut Sieges,
+    chronicle: &mut Chronicle,
+    carriers: &[Carrier],
+    tick: u64,
+) -> f64 {
+    let balance = &data.balance.siege;
+    let mut lost = 0.0;
+    for carrier in carriers {
+        let Some(force) = sieges.embarked.get(&carrier.fleet) else {
+            continue;
+        };
+        let (troops, supply) = (force.troops, force.supply);
+        if troops <= 0.0 {
+            continue;
+        }
+        let need = troops * balance.army_idle_supply;
+        let full = troops * balance.aboard_supply_days.min(balance.supply_days_cap) as f64;
+        let bought = if carrier.port && supply < full - need {
+            buy_supply(
+                data,
+                economy,
+                sieges,
+                carrier.system,
+                carrier.owner,
+                full - supply,
+            )
+        } else {
+            0.0
+        };
+        let Some(force) = sieges.embarked.get_mut(&carrier.fleet) else {
+            continue;
+        };
+        force.supply += bought;
+        if force.supply < need {
+            force.supply = 0.0;
+            // Im eigenen Hafen leben die Truppen von der eigenen Welt, auch wenn der Markt
+            // nichts hergibt: Dort schmilzt keine Truppe.
+            if carrier.home {
+                continue;
+            }
+            let stranded = troops * balance.strand_rate;
+            force.troops = (troops - stranded).max(0.0);
+            lost += troops - force.troops;
+            // Die Chronik meldet den Hunger einmal, auch wenn die Truppe schon ohne
+            // Nachschub an Bord ging.
+            if sieges.hungry.insert(carrier.fleet) {
+                chronicle.push(
+                    tick,
+                    ChronicleKind::War,
+                    Some(carrier.owner),
+                    Some(carrier.system),
+                    format!(
+                        "An Bord von {} ist kein Nachschub mehr: Bis die Flotte einen Hafen erreicht, schmilzt die Truppe.",
+                        carrier.name
+                    ),
+                );
+            }
+            continue;
+        }
+        force.supply -= need;
+        if force.supply < need && !carrier.home {
+            if sieges.hungry.insert(carrier.fleet) {
+                chronicle.push(
+                    tick,
+                    ChronicleKind::War,
+                    Some(carrier.owner),
+                    Some(carrier.system),
+                    format!(
+                        "An Bord von {} geht der Nachschub zu Ende: Bis die Flotte einen Hafen erreicht, schmilzt die Truppe.",
+                        carrier.name
+                    ),
+                );
+            }
+        } else if force.supply >= need {
+            sieges.hungry.remove(&carrier.fleet);
+        }
+    }
+    sieges
+        .embarked
+        .retain(|_, force| force.troops > 0.0 || force.supply > 0.0);
+    let Sieges {
+        hungry, embarked, ..
+    } = sieges;
+    hungry.retain(|fleet| embarked.contains_key(fleet));
+    sieges.stats.lost_aboard += lost;
+    lost
 }
 
 /// Prüft, ob [`embark_troops`] die Verbände einschiffen würde, ohne etwas zu ändern, und
@@ -677,10 +776,134 @@ mod tests {
     }
 
     #[test]
+    fn troops_aboard_live_on_their_supply_shrink_without_it_and_refill_in_a_port() {
+        let mut scene = Scene::new();
+        let balance = scene.data.balance.siege.clone();
+        // Keine Belagerung: Die Flotte liegt mit zehn Verbänden und zwei Tagesrationen an
+        // Bord im System des Gegners, fern jedem eigenen Hafen.
+        scene.state.sieges.assign.clear();
+        embark(&mut scene, 0, 10.0, 20.0 * balance.army_idle_supply);
+        let aboard = |scene: &Scene| scene.state.sieges.embarked[&FleetId(0)].clone();
+        let need = 10.0 * balance.army_idle_supply;
+        scene.day();
+        assert!((aboard(&scene).supply - (2.0 * need - need)).abs() < 1e-9);
+        assert_eq!(aboard(&scene).troops, 10.0);
+        // Der Nachschub endet: Die Truppe schmilzt um strand_rate je Tag, und die Chronik
+        // meldet es einmal.
+        let told = |scene: &Scene| {
+            scene
+                .state
+                .chronicle
+                .entries
+                .iter()
+                .filter(|entry| entry.text.contains("Nachschub zu Ende"))
+                .count()
+        };
+        scene.day();
+        scene.day();
+        let force = aboard(&scene);
+        assert_eq!(force.supply, 0.0);
+        assert!((force.troops - 10.0 * (1.0 - balance.strand_rate)).abs() < 1e-9);
+        assert_eq!(told(&scene), 1);
+        scene.day();
+        assert!(aboard(&scene).troops < force.troops);
+        assert_eq!(told(&scene), 1);
+        assert!(scene.state.sieges.stats.lost_aboard > 0.0);
+
+        // Im eigenen Hafen kauft der Staat den Nachschub am Markt nach: Die Truppe
+        // schmilzt nicht mehr, und das Geld bleibt in der Partie.
+        let home = scene
+            .state
+            .galaxy
+            .planet(scene.state.polities.get(ME).capital.unwrap())
+            .system;
+        scene.place(0, home);
+        let market = &mut scene.state.economy.markets[home.index()];
+        for (good, _) in &balance.day_bundle_ids {
+            market.stock[good.index()] = 1000.0;
+        }
+        let (troops, money, treasury) = (
+            aboard(&scene).troops,
+            scene.money(),
+            scene.state.economy.treasury(ME),
+        );
+        scene.day();
+        let force = aboard(&scene);
+        assert_eq!(force.troops, troops);
+        assert!(
+            force.supply > 0.5 * balance.aboard_supply_days as f64 * troops,
+            "{force:?}"
+        );
+        assert!(force.supply <= balance.aboard_supply_days as f64 * troops);
+        assert!(scene.state.economy.treasury(ME) < treasury);
+        assert_eq!(scene.money(), money);
+    }
+
+    #[test]
+    fn troops_shipped_without_supply_are_reported_once_and_do_not_starve_at_home() {
+        let mut scene = Scene::new();
+        let balance = scene.data.balance.siege.clone();
+        // Ohne jeden Nachschub an Bord, im System des Gegners.
+        scene.state.sieges.assign.clear();
+        embark(&mut scene, 0, 10.0, 0.0);
+        let aboard = |scene: &Scene| scene.state.sieges.embarked[&FleetId(0)].clone();
+        let told = |scene: &Scene| {
+            scene
+                .state
+                .chronicle
+                .entries
+                .iter()
+                .filter(|entry| entry.text.contains("kein Nachschub mehr"))
+                .count()
+        };
+        // Schon am ersten Tag schmilzt die Truppe, und die Chronik sagt es, einmal.
+        scene.day();
+        assert!((aboard(&scene).troops - 10.0 * (1.0 - balance.strand_rate)).abs() < 1e-9);
+        assert_eq!(told(&scene), 1);
+        scene.day();
+        assert_eq!(told(&scene), 1);
+        // Im eigenen Hafen, dessen Markt nichts hergibt, lebt die Truppe von der Welt.
+        let home = scene
+            .state
+            .galaxy
+            .planet(scene.state.polities.get(ME).capital.unwrap())
+            .system;
+        scene.place(0, home);
+        let market = &mut scene.state.economy.markets[home.index()];
+        for (good, _) in &balance.day_bundle_ids {
+            market.stock[good.index()] = 0.0;
+        }
+        let troops = aboard(&scene).troops;
+        let lost = scene.state.sieges.stats.lost_aboard;
+        scene.day();
+        scene.day();
+        assert_eq!(aboard(&scene).troops, troops);
+        assert_eq!(scene.state.sieges.stats.lost_aboard, lost);
+        assert!(
+            scene
+                .state
+                .sieges
+                .find_anomaly(scene.state.galaxy.planets.len())
+                .is_none()
+        );
+        // Eine entgleiste Kennzahl der Verluste an Bord fällt der Prüfung auf.
+        scene.state.sieges.stats.lost_aboard = f64::NAN;
+        assert!(
+            scene
+                .state
+                .sieges
+                .find_anomaly(scene.state.galaxy.planets.len())
+                .is_some()
+        );
+    }
+
+    #[test]
     fn lifting_brings_the_troops_back_aboard_as_far_as_there_is_room() {
         // Alle zehn Verbände am Boden finden wieder Platz.
         let mut scene = Scene::colony();
-        embark(&mut scene, 0, 17.5, 0.0);
+        // Nachschub für genau den ersten Tag an Bord.
+        let ration = 17.5 * scene.data.balance.siege.army_idle_supply;
+        embark(&mut scene, 0, 17.5, ration);
         scene.day();
         put_ashore(&mut scene, 10.0, 50.0);
         assert_eq!(scene.siege().army, 10.0);
@@ -697,7 +920,9 @@ mod tests {
 
         // Ist an Bord nur noch für einen Teil Platz, ist der Rest verloren.
         let mut scene = Scene::colony();
-        embark(&mut scene, 0, 17.5, 0.0);
+        // Nachschub für genau den ersten Tag an Bord.
+        let ration = 17.5 * scene.data.balance.siege.army_idle_supply;
+        embark(&mut scene, 0, 17.5, ration);
         scene.day();
         put_ashore(&mut scene, 10.0, 50.0);
         scene
@@ -719,7 +944,9 @@ mod tests {
 
         // Ohne Orbitalhoheit kommt die Truppe nicht vom Boden weg.
         let mut scene = Scene::colony();
-        embark(&mut scene, 0, 17.5, 0.0);
+        // Nachschub für genau den ersten Tag an Bord.
+        let ration = 17.5 * scene.data.balance.siege.army_idle_supply;
+        embark(&mut scene, 0, 17.5, ration);
         scene.day();
         put_ashore(&mut scene, 10.0, 50.0);
         scene.place(1, scene.system);
@@ -962,15 +1189,20 @@ mod tests {
         assert_eq!((siege.army, siege.army_peak), (4.0, 4.0));
         assert_eq!(siege.landed_day, Some(scene.day));
         assert_eq!(siege.army_supply, 0.0);
+        // An Bord zehrte die Truppe einen Tag von ihrem Nachschub.
+        let idle = scene.data.balance.siege.army_idle_supply;
         let aboard = &scene.state.sieges.embarked[&FleetId(0)];
-        assert_eq!((aboard.troops, aboard.supply), (6.0, 300.0));
+        assert_eq!(aboard.troops, 6.0);
+        assert!((aboard.supply - (300.0 - 10.0 * idle)).abs() < 1e-9);
         assert_eq!(scene.state.sieges.stats.lost_attackers, 0.0);
         scene.day();
-        assert_eq!(
-            scene.siege().army_supply,
-            300.0 - 4.0 * scene.data.balance.siege.army_idle_supply
+        // Zur Truppe am Boden geht alles bis auf einen Monat für die sechs an Bord.
+        let reserve = 6.0 * idle * 30.0;
+        assert!(
+            (scene.siege().army_supply - (300.0 - 10.0 * idle - reserve - 4.0 * idle)).abs() < 1e-9
         );
-        assert_eq!(scene.state.sieges.embarked[&FleetId(0)].supply, 0.0);
+        let aboard = scene.state.sieges.embarked[&FleetId(0)].supply;
+        assert!((aboard - (reserve - 6.0 * idle)).abs() < 1e-9);
         // Ein Befehl im ersten Takt eines Tages geht dessen Tagesschritt voraus: Die
         // Landung zählt noch zum Vortag, wie jede zwischen zwei Tagesschritten.
         let tick = scene.day * TICKS_PER_DAY;
@@ -993,7 +1225,8 @@ mod tests {
     fn active_guns_intercept_a_share_of_the_wave() {
         let mut scene = Scene::new();
         let balance = scene.data.balance.siege.clone();
-        embark(&mut scene, 0, 10.0, 0.0);
+        // Nachschub für genau den ersten Tag an Bord.
+        embark(&mut scene, 0, 10.0, 10.0 * balance.army_idle_supply);
         scene.day();
         let guns = scene.state.sieges.defense(scene.planet).guns as f64;
         assert!(guns > 0.0, "die Hauptwelt hat Geschütze");
@@ -1015,7 +1248,7 @@ mod tests {
 
         // Schweigen die Geschütze, kommt die ganze Welle an.
         let mut scene = Scene::new();
-        embark(&mut scene, 0, 10.0, 0.0);
+        embark(&mut scene, 0, 10.0, 10.0 * balance.army_idle_supply);
         scene.day();
         scene.state.sieges.defense_mut(scene.planet).hold_fire = true;
         land_now(&mut scene, ME, 0, 10.0).unwrap();
@@ -1034,6 +1267,9 @@ mod tests {
         let reason = land_now(&mut scene, FOE, 1, 2.0).unwrap_err();
         assert!(reason.contains("liegt nicht im System"), "{reason}");
         scene.day();
+        // Einen Tag lang zehrten die sechs an Bord vom Nachschub.
+        let supply = 900.0 - 6.0 * balance.army_idle_supply;
+        assert!((scene.state.sieges.embarked[&FleetId(1)].supply - supply).abs() < 1e-9);
         let siege = scene.siege().clone();
         let before = scene.state.sieges.defense(planet).clone();
         scene.place(1, system);
@@ -1049,10 +1285,11 @@ mod tests {
         let defense = scene.state.sieges.defense(planet);
         assert_eq!(defense.regulars, before.regulars + 2.0);
         let garrison = before.militia + before.regulars;
-        let depot = (before.depot * garrison + 300.0) / (garrison + 2.0);
+        let depot = (before.depot * garrison + supply / 3.0) / (garrison + 2.0);
         assert!((defense.depot - depot).abs() < 1e-9, "{}", defense.depot);
         let aboard = &scene.state.sieges.embarked[&FleetId(1)];
-        assert_eq!((aboard.troops, aboard.supply), (4.0, 600.0));
+        assert_eq!(aboard.troops, 4.0);
+        assert!((aboard.supply - supply * 2.0 / 3.0).abs() < 1e-9);
         let now = scene.siege();
         assert_eq!(now.garrison_start, siege.garrison_start + 2.0);
         assert_eq!(now.surface_start, siege.surface_start + 2.0);
@@ -1112,7 +1349,8 @@ mod tests {
         embark(&mut scene, 0, 10.0, 210.0);
         scene.day();
         land_now(&mut scene, ME, 0, 10.0).unwrap();
-        assert_eq!(scene.siege().army_supply, 210.0);
+        let eaten = 10.0 * scene.data.balance.siege.army_idle_supply;
+        assert!((scene.siege().army_supply - (210.0 - eaten)).abs() < 1e-9);
         assert!(!scene.state.sieges.embarked.contains_key(&FleetId(0)));
 
         // Ein Eintrag mit Nachschub, aber ohne Truppe (aus älteren Ständen): Auch eine

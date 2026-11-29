@@ -59,6 +59,10 @@ pub(super) fn local_issuers(
         .collect()
 }
 
+/// So viele Tage ohne Gefecht behalten Verbände an Bord ihren Nachschub, wenn er zur
+/// Truppe am Boden geht.
+const ABOARD_RESERVE_DAYS: f64 = 30.0;
+
 /// Buchwert der Firmen einer Welt in Credits: der Teil der Beute, der am Kapital hängt.
 pub fn firm_value(
     data: &GameData,
@@ -302,7 +306,10 @@ fn open(
 }
 
 /// Chronik der Blockaden: Beginn und Ende der Sperre eines Systems, gemessen am Stand
-/// des letzten Tagesbeginns.
+/// des letzten Tagesbeginns. Gemeldet wird eine Sperre erst, wenn sie
+/// [`BLOCKADE_TELL_DAYS`] Tage gehalten hat, und ihr Ende nur, wenn ihr Beginn gemeldet
+/// war: Eine Flotte, die nur durchzieht, sperrt ein System für einen Tag, und die Chronik
+/// füllte sich mit Paaren von Meldungen ohne Bedeutung.
 fn tell_blockades(
     galaxy: &Galaxy,
     polities: &Polities,
@@ -311,12 +318,15 @@ fn tell_blockades(
     chronicle: &mut Chronicle,
     tick: u64,
 ) {
+    let day = tick / crate::clock::TICKS_PER_DAY;
     let now: std::collections::BTreeSet<SystemId> = orbit.blockaded().iter().copied().collect();
-    if now == sieges.closed {
-        return;
-    }
     let owner = |system: SystemId| galaxy.system_owner(system).map(|owner| polities.get(owner));
-    for system in now.difference(&sieges.closed) {
+    sieges.closed_since.retain(|system, _| now.contains(system));
+    for system in &now {
+        let since = *sieges.closed_since.entry(*system).or_insert(day);
+        if day < since + BLOCKADE_TELL_DAYS || !sieges.closed_told.insert(*system) {
+            continue;
+        }
         let name = &galaxy.system(*system).name;
         let (polity, text) = match owner(*system) {
             Some(owner) => (
@@ -327,18 +337,28 @@ fn tell_blockades(
         };
         chronicle.push(tick, ChronicleKind::War, polity, Some(*system), text);
     }
-    for system in sieges.closed.difference(&now) {
-        let name = &galaxy.system(*system).name;
+    let ended: Vec<SystemId> = sieges
+        .closed_told
+        .iter()
+        .copied()
+        .filter(|system| !now.contains(system))
+        .collect();
+    for system in ended {
+        sieges.closed_told.remove(&system);
+        let name = &galaxy.system(system).name;
         chronicle.push(
             tick,
             ChronicleKind::War,
-            owner(*system).map(|owner| owner.id),
-            Some(*system),
+            owner(system).map(|owner| owner.id),
+            Some(system),
             format!("Die Blockade des Systems {name} ist aufgehoben."),
         );
     }
     sieges.closed = now;
 }
+
+/// So viele Tage muss eine Sperre halten, bevor die Chronik sie meldet.
+pub const BLOCKADE_TELL_DAYS: u64 = 3;
 
 /// Lebenslauf am Tagesbeginn: die Stelle, an der Datensätze entstehen, und an der endet,
 /// was der Belagerer nicht mehr hält.
@@ -530,17 +550,28 @@ fn resolve_siege(
         active,
         defenses,
         embarked,
+        stats,
         ..
     } = sieges;
     let (Some(siege), Some(defense)) = (active.get_mut(&planet), defenses.get_mut(planet.index()))
     else {
         return 0.0;
     };
-    // Mit Orbitalhoheit geht der Nachschub an Bord zur Truppe am Boden.
+    // Gezählt werden die Tage, an denen der Weg wirken kann: mit Orbitalhoheit.
+    if squadron.view.control {
+        let course = siege.orders.course().index();
+        siege.course_days[course] += 1;
+        stats.course_days[course] += 1;
+    }
+    // Mit Orbitalhoheit geht der Nachschub an Bord zur Truppe am Boden, bis auf das, was
+    // die Verbände, die noch an Bord sind, in `ABOARD_RESERVE_DAYS` Tagen verzehren.
     if squadron.view.control && siege.army > 0.0 {
+        let ration = data.balance.siege.army_idle_supply * ABOARD_RESERVE_DAYS;
         for fleet in &squadron.fleets {
             if let Some(force) = embarked.get_mut(fleet) {
-                siege.army_supply += std::mem::take(&mut force.supply);
+                let keep = force.supply.min(force.troops.max(0.0) * ration);
+                siege.army_supply += force.supply - keep;
+                force.supply = keep;
             }
         }
         embarked.retain(|_, force| force.troops > 0.0 || force.supply > 0.0);
@@ -687,7 +718,9 @@ fn tell_phase(
         return;
     };
     let phase = siege.phase(defense);
-    if siege.phase_told == phase.number() {
+    // Gemeldet wird nur, wenn die Belagerung weiter kommt als je zuvor: Fällt sie zurück,
+    // etwa weil der Beschuss endet, stünde sonst dieselbe Phase wieder und wieder darin.
+    if phase.number() <= siege.phase_told {
         return;
     }
     let first = siege.phase_told == 0;
@@ -745,6 +778,11 @@ pub fn run_day(
         if !sieges.pending.iter().any(|due| due.planet == planet) {
             tell_phase(galaxy, sieges, chronicle, planet, tick);
         }
+    }
+    // Truppen an Bord zehren von ihrem Nachschub; im Hafen füllt der Staat ihn auf.
+    if !sieges.embarked.is_empty() {
+        let carriers = orbit.carriers(galaxy, diplomacy, sieges);
+        super::orders::feed_embarked(data, economy, sieges, chronicle, &carriers, tick);
     }
     // Stillstand: sofort auf den Stand des Tages, danach klingt er von selbst ab.
     let decay = 1.0 - data.balance.siege.disrupt_decay;
@@ -941,6 +979,88 @@ mod tests {
         scene.blockades_of_the_fleet_layer();
         scene.day();
         assert!(scene.blockaded());
+    }
+
+    #[test]
+    fn the_chronicle_names_a_blockade_once_it_held_and_a_phase_only_when_it_advances() {
+        let mut scene = Scene::colony();
+        scene.state.sieges.defense_mut(scene.planet).depot = 30.0;
+        let told = |scene: &Scene, text: &str| {
+            scene
+                .state
+                .chronicle
+                .entries
+                .iter()
+                .filter(|entry| entry.text.contains(text))
+                .count()
+        };
+        // Erst nach BLOCKADE_TELL_DAYS Tagen steht die Sperre in der Chronik, einmal.
+        for _ in 0..BLOCKADE_TELL_DAYS {
+            scene.day();
+            assert!(scene.blockaded());
+            assert_eq!(told(&scene, "ist gesperrt"), 0);
+        }
+        scene.day();
+        scene.day();
+        assert_eq!(told(&scene, "ist gesperrt"), 1);
+        // Ihr Ende steht nur dort, wo ihr Beginn stand: Eine Sperre von einem Tag bleibt
+        // ganz ungenannt.
+        let other = scene.state.galaxy.neighbors(scene.system)[0].system;
+        let mut sieges = Sieges::default();
+        let mut quiet = Chronicle::default();
+        for (day, closed) in [(10, vec![other]), (11, Vec::new())] {
+            let state = &mut scene.state;
+            state.fleets.blockaded = closed;
+            let orbit = Orbit::new(&mut state.fleets, &state.research);
+            let tick = day * crate::clock::TICKS_PER_DAY;
+            tell_blockades(
+                &state.galaxy,
+                &state.polities,
+                &mut sieges,
+                &orbit,
+                &mut quiet,
+                tick,
+            );
+        }
+        assert!(quiet.entries.is_empty(), "{:?}", quiet.entries);
+        assert!(sieges.closed_since.is_empty() && sieges.closed_told.is_empty());
+
+        // Die Phase: gemeldet, wenn sie weiter kommt, nicht, wenn sie zurückfällt.
+        let planet = scene.planet;
+        let phase = {
+            let sieges = &scene.state.sieges;
+            sieges.active[&planet]
+                .phase(sieges.defense(planet))
+                .number()
+        };
+        scene
+            .state
+            .sieges
+            .active
+            .get_mut(&planet)
+            .unwrap()
+            .phase_told = phase + 1;
+        let before = scene.state.chronicle.entries.len();
+        let tick = scene.day * crate::clock::TICKS_PER_DAY;
+        let state = &mut scene.state;
+        tell_phase(
+            &state.galaxy,
+            &mut state.sieges,
+            &mut state.chronicle,
+            planet,
+            tick,
+        );
+        assert_eq!(state.chronicle.entries.len(), before);
+        assert_eq!(state.sieges.active[&planet].phase_told, phase + 1);
+        state.sieges.active.get_mut(&planet).unwrap().phase_told = phase - 1;
+        tell_phase(
+            &state.galaxy,
+            &mut state.sieges,
+            &mut state.chronicle,
+            planet,
+            tick,
+        );
+        assert_eq!(state.chronicle.entries.len(), before + 1);
     }
 
     #[test]
@@ -1165,7 +1285,7 @@ mod tests {
             FleetId(0),
             Embarked {
                 troops: 17.0,
-                supply: 100.0,
+                supply: 3000.0,
             },
         );
         let mut days = 0;

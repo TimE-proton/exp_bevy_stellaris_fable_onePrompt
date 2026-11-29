@@ -371,6 +371,7 @@ impl<'a> Succession<'a> {
 
         fleet_succession::size_for_polities(fleets, battles, count + 1);
         ai.minds.ensure(data, config.seed, count + 1);
+        ai.minds.inherit(id, parent);
 
         let Diplomacy {
             wars: _,
@@ -388,8 +389,8 @@ impl<'a> Succession<'a> {
             blocked: _,
             acts: _,
             pending_acts: _,
-            dossiers: _,
-            public_face: _,
+            dossiers,
+            public_face,
             // Die Messung wächst im nächsten Monatsabschluss mit.
             survey: _,
             battles_counted_until: _,
@@ -410,6 +411,25 @@ impl<'a> Succession<'a> {
         };
         grow(standing, count, Standing::default(), free);
         grow(culture, count, NEUTRAL_CULTURE, inherited);
+        // Was man über die Herkunft weiß, gilt zur Hälfte auch für den Freistaat: Er trägt
+        // ihre Kultur, und wer sie kannte, erwartet Ähnliches. Die Indizien bleiben bei der
+        // Herkunft.
+        let half = |dossier: &crate::diplomacy::Dossier| crate::diplomacy::Dossier {
+            logit: dossier.logit.map(|logit| 0.5 * logit),
+            weight: 0.5 * dossier.weight,
+            ..Default::default()
+        };
+        let known: Vec<(PolityId, crate::diplomacy::Dossier)> = dossiers
+            .iter()
+            .filter(|((observer, subject), _)| *subject == parent && *observer != id)
+            .map(|((observer, _), dossier)| (*observer, half(dossier)))
+            .collect();
+        for (observer, dossier) in known {
+            dossiers.insert((observer, id), dossier);
+        }
+        if let Some(face) = public_face.get(&parent).map(half) {
+            public_face.insert(id, face);
+        }
 
         let Logistics {
             houses: _,
@@ -1599,6 +1619,16 @@ mod tests {
         state.finance.polities[parent.index()].war_weariness = 40.0;
         let tech = data.tech_index("antrieb_2").unwrap();
         state.research.grant(&data, parent, tech);
+        // Was Gemeinschaft 0 über die Mutter weiß.
+        let observer = PolityId(0);
+        state.diplomacy.dossiers.insert(
+            (observer, parent),
+            crate::diplomacy::Dossier {
+                logit: [0.0, -2.0, -1.0, -3.0],
+                weight: 4.0,
+                ..Default::default()
+            },
+        );
         let founding =
             Founding::free_state(state.polities.get(parent), state.galaxy.planet(colony));
         assert!(founding.name.starts_with("Freistaat "));
@@ -1647,6 +1677,15 @@ mod tests {
         );
         assert!(state.research.knows(child, tech));
         assert_eq!(state.research.known(child), state.research.known(parent));
+        // Geerbt: die Grundhaltung, und bei den Beobachtern das halbe Bild der Mutter.
+        assert_eq!(
+            state.ai.minds.anchor_archetype(child),
+            state.ai.minds.anchor_archetype(parent)
+        );
+        let seen = state.diplomacy.dossier(observer, child);
+        assert_eq!(seen.logit, [0.0, -1.0, -0.5, -1.5]);
+        assert_eq!(seen.weight, 2.0);
+        assert!(seen.clues.is_empty());
         // Werke und Frachter rechnen sofort mit der geerbten Technik.
         let effects = state.research.effects(child);
         assert!(effects.fleet_speed > 1.0);

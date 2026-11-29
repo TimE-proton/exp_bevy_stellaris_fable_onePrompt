@@ -60,7 +60,14 @@ darf beliebig oft stehen:
 - `--preset eroberung`: Gemeinschaft 0 hebt vom Jahr 20 an Truppen aus, erklärt zu Beginn
   des Jahres 25 ihrem nächsten Nachbarn den Krieg, belagert zuerst dessen nächste Welt
   und dann seinen Sitz und schließt zu Beginn des Jahres 45 Frieden, wenn er dann noch
-  besteht. Ihre Flotten führt das Drehbuch mit gewöhnlichen Befehlen; so zeigen Sweeps
+  besteht. Ihre Flotten führt das Drehbuch mit gewöhnlichen Befehlen
+  (`WarScript::conduct`): Ziel ist nur eine Welt, über der eine Flotte, die im nächsten
+  eigenen oder verbündeten Hafen voll getankt hat, nach Hin- und Rückweg noch 0,3 des
+  Tanks verbrauchen darf; dort tankt sie vor dem Ziel, dorthin kehrt sie mit dem Rest für
+  den Rückweg zurück, und liegt nichts in Reichweite, sammeln sich die Flotten zu Hause.
+  (Vorher kam die Flotte zu fernen Zielen mit halbem Tank an, kehrte nach wenigen Tagen
+  um und blieb auf dem Heimweg leer liegen: Im Drehbuch „eroberer“ wurden 636
+  Belagerungen begonnen und 416 aufgehoben, mit 71303 Flottentagen leerem Tank.) So zeigen Sweeps
   Belagerungen, Eroberungen und das Ende einer Gemeinschaft mit einem Angreifer nach
   festem Plan; den Verteidiger führt die KI.
   Der Sweep nennt dazu je Seed die Belagerungen nach Ausgang, die gefallenen Welten und
@@ -804,8 +811,8 @@ Forschungsetat unter `research`.
 - **Eigenes Gebiet.** Einkaufen kann eine Gemeinschaft für Flotten und Werften in jedem
   System, in dem sie eine Welt besitzt, auch wenn dort eine andere die Mehrheit stellt.
   Liegt sie mit dieser im Krieg, verkauft deren Kontor ihr nichts.
-- **Nachschub.** Im eigenen, nicht blockierten Gebiet fasst eine Flotte Munition und
-  Treibstoff vom Markt nach, bezahlt aus der Staatskasse. Marschieren kostet Treibstoff,
+- **Nachschub.** Im eigenen, nicht blockierten Gebiet und in den Häfen von Verbündeten
+  fasst eine Flotte Munition und Treibstoff vom Markt nach, bezahlt aus der Staatskasse. Marschieren kostet Treibstoff,
   und auch wer in einem System liegt, verbraucht täglich einen Anteil seines Tanks
   (`fuel_per_day`). Zu Hause kauft der Staat ihn laufend nach; fern der Heimat läuft eine
   Flotte in Monaten trocken. Mit leerem Tank schleppt sie sich nur noch mit einem
@@ -901,8 +908,29 @@ für die Gemeinschaft des Spielers und nur, wenn sich etwas ändern soll.
   andere nur ausgewichen, und dann gilt `elusive_days`, auch wenn sie im eigenen Gebiet
   steht. Marschiert wird außerhalb eines Angriffs nur auf Wegen, an denen kein Gegner
   steht. Gibt es keinen solchen Weg, läuft eine Flotte fern jedem Hafen trotzdem den
-  nächsten an (zuerst einen, an dem kein Gegner steht): Wer liegen bleibt, fährt seinen
-  Tank leer und liegt danach fest.
+  nächsten an (zuerst einen, an dem kein Gegner steht), aber keinen, an dem eine Flotte
+  liegt, mit der sie in den letzten `rematch_days` im Gefecht stand: Dort wiche die eine
+  der anderen nur wieder aus, Gefecht um Gefecht. Aus demselben Grund geht sie nicht an
+  ihren Warteplatz, solange eine solche Flotte dort steht. Truppen an Bord, die kein
+  Feldzug mehr braucht, bringt sie zuerst in einen eigenen Hafen (ein verbündeter nimmt
+  sie nicht auf).
+- **Häfen.** Als Hafen zählt der KI jedes System, in dem ihre Flotten Vorräte fassen
+  können: das eigene Gebiet und die Häfen von Verbündeten (`supply_port`), nicht
+  blockiert. Werften zählen nur im eigenen Gebiet. Einem Eindringling stellt sich eine
+  Flotte, die nicht in einem Hafen liegt und deren Tank für den Weg nicht reicht, erst
+  nach dem Auftanken. Was nach dem Rückweg von einer Unternehmung im Tank bleiben soll,
+  ist ein Achtel (gemessen: mit einem Zwanzigstel kamen die Flotten leer an). Wer leer
+  gefahren in einem Hafen liegt, der ihm nichts verkauft (einem verbündeten, dessen Markt
+  keinen Treibstoff hat), oder in einem System, in dem ein Gegner steht, ohne dass es zum
+  Gefecht kommt, schleppt sich in den nächsten eigenen Hafen; ein neues Schiff wartet aufs
+  Auftanken nur dort, wo es etwas bekommt. Auf dem Weg zum Auftanken umgeht eine Flotte
+  Systeme mit Gegnern nur, wenn der Umweg höchstens anderthalbmal so lang ist wie der
+  kürzeste Weg: Mit leerem Tank kostet jeder Umweg Tage.
+- **Zugang.** Jeder Marschbefehl der KI geht durch `Hand::move_fleet`; bei geschlossenen
+  Grenzen (`diplomacy.closed_borders`) prüft die Hand ihn vorher wie der Kern (Ziel
+  betretbar, Weg nur durch offenes Gebiet, hinaus aus einem System, das nicht mehr
+  offensteht, durch das Gebiet desselben Besitzers) und erteilt keinen, den er ablehnte.
+  Wege und Entfernungen plant die Führung über dieselben Systeme (`roads_from`).
 - **Entsatz und Feldzüge.** Wird eine eigene Welt belagert, geht die Flotte dorthin
   zuerst, die Hauptwelt voran, und stellt sich dem Belagerer ab `siege.relief_odds`.
   Flotten, die belagern oder einen Feldzug gegen eine Welt führen
@@ -1084,6 +1112,17 @@ ohne Zufall; Prognose, Tests und Partie rufen dieselbe.
   Frieden nicht selbst schließen. Nachschub fährt mit den Truppen: Gehen die letzten
   Verbände einer Flotte von Bord, geht ihr Nachschub mit (zur Landungstruppe oder ins
   Depot der eigenen Welt, soweit es ihn fasst); ohne Truppe bleibt keiner an Bord.
+- **Truppen an Bord** zehren täglich von ihrem Nachschub, je Verband
+  `army_idle_supply` Verbandstage wie eine Truppe am Boden ohne Gefecht. Liegt ihre
+  Flotte in einem Hafen (eigen oder verbündet, nicht blockiert, nicht im Gefecht), kauft
+  der Staat den Nachschub am Markt des Systems auf `aboard_supply_days` Tage nach, aus dem
+  Rüstungsetat wie beim Einschiffen. Ist er aufgebraucht, schmilzt die Truppe um
+  `strand_rate` je Tag, außer in einem eigenen Hafen (auch im Gefecht im Orbit): Dort
+  lebt sie von der eigenen Welt, auch wenn der Markt nichts hergibt. Dass die Truppe
+  hungert, meldet die Chronik einmal, auch wenn sie schon ohne Nachschub an Bord ging,
+  und erst wieder, wenn sie zwischendurch versorgt war. Hält die
+  Flotte den Orbit über eigenen Truppen am Boden, geht ihr Nachschub zu ihnen, bis auf
+  einen Monat für die Verbände, die noch an Bord sind.
 - **Orbit.** Belagern kann eine Flotte, die im System liegt, einsatzbereit ist und
   Treibstoff hat. Im Orbit verbraucht sie, was jede liegende Flotte verbraucht
   (`military.fuel_per_day`). Wer einen Planeten einschließt, sperrt sein System für
@@ -1143,9 +1182,13 @@ ohne Zufall; Prognose, Tests und Partie rufen dieselbe.
   Verteidigung mit Plan, Grenzen und
   Kosten; und `command_block` nennt zu jedem Befehl der Belagerung den Grund, aus dem der
   Kern ihn jetzt ablehnen würde.
-- **Chronik:** Beginn und Ende einer Blockade, Beginn einer Belagerung, jeder Wechsel
-  der Phase, Schiffe und Flotten, die an die Verteidigung einer Welt verloren gehen,
-  Übergabe, Plünderung, Verlust der Hauptwelt und Ende einer Gemeinschaft.
+- **Chronik:** Beginn und Ende einer Blockade, sobald sie `day::BLOCKADE_TELL_DAYS` (3)
+  Tage gehalten hat (eine Flotte, die nur durchzieht, sperrt ein System für einen Tag;
+  vorher endeten zwei Drittel der gemeldeten Blockaden am nächsten Tag), Beginn einer
+  Belagerung, jede Phase, die sie zum ersten Mal erreicht (fällt sie zurück, etwa weil
+  der Beschuss endet, steht nichts), Schiffe und Flotten, die an die Verteidigung einer
+  Welt verloren gehen, Übergabe, Plünderung, Verlust der Hauptwelt, Ende einer
+  Gemeinschaft und, einmal je Hunger, wenn Truppen an Bord ohne Nachschub sind.
 - **KI.** Die Gemeinschaften belagern und verteidigen selbst, siehe den nächsten
   Abschnitt. Das Drehbuch `eroberung` führt daneben einen Angreifer nach festem Plan vor.
 
@@ -1180,18 +1223,30 @@ in `balance.ron` unter `military.ai.siege`.
   Hauptwelt an, fasst Treibstoff und Munition und schifft Truppen ein, für einen Sturm
   das `storm_ratio`-Fache der geschätzten Verteidiger, mindestens die Besatzungstruppe
   mit Aufschlag, mit `supply_days` Tagen Nachschub; `garrison_keep` der Stammgarnison
-  bleibt zu Hause. Kommen Truppen, Treibstoff oder eine sichere Lage am Ziel in
-  `muster_days` nicht zusammen, endet der Feldzug, und das Ziel bleibt wählbar. Marsch:
+  bleibt zu Hause (`supply_days` ist 120, so viel, wie an Bord geht). Kommen Truppen,
+  Treibstoff oder eine sichere Lage am Ziel in `muster_days` nicht zusammen, endet der
+  Feldzug, und das Ziel bleibt wählbar; ist die Flotte noch unterwegs zum Sammelplatz
+  (etwa weil er unerreichbar ist oder der Hafen keinen Treibstoff verkauft), nach der
+  doppelten Frist. Verlangt wird für den Weg dorthin höchstens `ready_supply` im Tank.
+  Steht am Sammelplatz ein Gegner, dem die Flotte nicht gewachsen ist (`defend_odds`),
+  gibt sie das Sammeln auf, statt hinzufahren, auszuweichen und wiederzukommen; ebenso
+  im Hafen vor dem Ziel, und leer gefahren auf dem Marsch. Marsch:
   über den eigenen Hafen, der dem Ziel am nächsten liegt; dort wartet sie, bis der Tank
   `sail_fuel` erreicht. Bevor sie den Sammelplatz und diesen Hafen verlässt, prüft sie
   das Ziel noch einmal wie bei der Wahl, mit den Häfen und der Schätzung von heute und
   den Truppen an Bord: Ging unterwegs ein näherer Hafen verloren oder wurde die Welt zu
-  stark, gibt sie auf, statt loszufahren. Belagerung: `BeginSiege`, danach jeden Tag die
+  stark, gibt sie auf, statt loszufahren. Auf dem Weg zum Sammelplatz und zu diesem
+  Hafen umgeht die Flotte Systeme, in denen Gegner stehen, soweit ein Umweg besteht
+  (`levers::waypoint`, Etappe um Etappe); reicht der Tank nicht bis zum Sammelplatz (nach
+  einer Belagerung, die bis an den Rückweg zum nächsten Hafen ausgeschöpft war), fasst
+  sie erst im nächsten Hafen Treibstoff. Belagerung: `BeginSiege`, danach jeden Tag die
   Wahl des Wegs. Die Flotte eines Feldzugs gehört nicht der Grundhaltung der
   Flotten (`AiState::is_reserved`); im Gefecht befiehlt die Grundhaltung auch ihr den
   Rückzug.
 - **Aushungern, stürmen, beschießen.** Unter den drei Wegen der Karte gilt der
-  billigste, der die Welt nimmt, bevor der Rückweg nicht mehr im Tank ist, ohne die
+  billigste, der die Welt nimmt, bevor der Rückweg zum nächsten Hafen und eine Reserve
+  von 15 % nicht mehr im Tank sind (mit 5 % kamen die Flotten nach langem Aushungern
+  leer an), ohne die
   Flotte mehr als `hull_limit` ihres Rumpfs und die Truppe mehr als
   `siege.storm_loss_limit` zu kosten. Die Kosten zählen in Anteilen der Beute: Tage
   (`day_cost` und dazu Sold und Wartung der Flotte je Tag im Verhältnis zur Beute mal
@@ -1200,20 +1255,38 @@ in `balance.ron` unter `military.ai.siege`.
   ausgehungert, wo die Vorräte knapp sind, der Tank reicht und der Orbit sicher ist;
   gestürmt gegen schwache Garnisonen, fern der eigenen Häfen und unter Zeitdruck;
   beschossen, wo beides nicht geht und kein Schild schützt, nie aber, wo die
-  Gemeinschaft selbst viel besitzt (`area_stake_max`). Gelandet wird, sobald der gewählte
-  Weg es vorsieht; unter Flächenbeschuss erst, wenn der Beschuss schon seit dem Vortag
-  gilt und die Probe des Sturms dann noch trägt. Geplündert wird, wenn die Kasse weniger als `sack_below_months`
-  Monate Flotte deckt.
+  Gemeinschaft selbst viel besitzt (`area_stake_max`). Verlorene Beute wiegt nur
+  1 − `prize_ruthless` × Raublust (Gewicht der Beute mal fehlende Vertragstreue der
+  verborgenen Haltung): Opportunistische und expansionistische Gemeinschaften beschießen
+  eher. Mit `upkeep_weight` 0,12 und `loss_weight` 3,5 entscheidet die Stärke der
+  Garnison: Eine starke wird ausgehungert, eine schwache gestürmt, mit teurer Flotte und
+  unter Zeitdruck eher gestürmt oder beschossen. Ist die Garnison vom Hunger geschwächt,
+  wird der Sturm billig, und die Führung stürmt zuletzt. Gelandet wird, sobald der
+  gewählte Weg es vorsieht; unter Flächenbeschuss erst, wenn der Beschuss schon seit dem
+  Vortag gilt und die Probe des Sturms dann noch trägt.
+- **Plündern** (`wants_sack`). Nie, wo die Gemeinschaft selbst mehr als
+  `area_stake_max` der Betriebe hält, und nie um eine Beute unter `sack_min_months`
+  Monatseinnahmen (0,5; `siege::conquest::sack_value` rechnet sie wie die Plünderung
+  selbst). Aus Not, wenn die Kasse weniger als
+  `sack_below_months` Monate Flotte deckt oder der Sold im Rückstand ist. Sonst, wenn die
+  Raublust mal 0,5 bis 1,5 nach dem Wagemut, und `sack_grudge` dazu, wenn der Verteidiger
+  eigenes Vermögen vernichtet oder geplündert hat, `sack_greed` (0,6) erreicht: Wagemutige
+  Opportunistinnen und Expansionistinnen plündern, Kooperative und Misstrauische kaum.
+  Mit `sack_greed` 0,5 und ohne Mindestbeute fielen 15 bis 18 % der Welten einer
+  Plünderung zum Opfer, oft um wenige hundert Credits; gemessen seither siehe unten.
 - **Aufheben.** Vor einem Entsatz, dem die Flotte nicht gewachsen ist; wenn der Rückweg
   sonst nicht mehr im Tank wäre (heim zum Auftanken, höchstens `sorties` Mal je
   Feldzug, und nur, wenn ein voller Tank vom nächsten Hafen aus über dem Ziel Zeit für
   einen der Wege ließe); wenn die Welt nur mit mehr Truppen zu nehmen ist und zu Hause
-  welche stehen (holen und wiederkommen); und wenn kein Weg zum Ziel führt. Eine
+  welche stehen (holen und wiederkommen); wenn der Nachschub der Truppen an Bord nur
+  noch für den Rückweg zum nächsten eigenen Hafen und zehn Tage reicht (heim, wie zum
+  Auftanken: Ein Weg, der länger braucht, als der Nachschub reicht, gilt nicht); und
+  wenn kein Weg zum Ziel führt. Eine
   aufgegebene Welt wird `retry_days` lang nicht wieder Ziel, nach jedem weiteren
   Scheitern an ihr ein Vielfaches davon.
 - **Nach dem Feldzug.** Endet ein Feldzug (aufgegeben, die Welt gefallen, der
-  Sammelplatz verloren), läuft die Flotte den nächsten eigenen Hafen an, bevor die
-  Grundhaltung sie übernimmt. Truppen, die dann noch an Bord sind, gehen im Frieden
+  Sammelplatz verloren), läuft die Flotte den nächsten eigenen Hafen an, an dem kein
+  Gegner steht (gibt es keinen, den nächsten), bevor die Grundhaltung sie übernimmt. Truppen, die dann noch an Bord sind, gehen im Frieden
   sofort und im Krieg `land_after_days` nach dem Ende des Feldzugs im nächsten eigenen
   Hafen an Land, wenn bis dahin kein neuer Feldzug sie braucht.
 - **Verteidigungspläne, monatlich.** Jede Welt bekommt ein Ausbauziel nach ihrer Lage:
@@ -1247,7 +1320,9 @@ in `balance.ron` unter `military.ai.siege`.
   nichts. Einen Verteidigungsplan, den ein Drehbuch gesetzt hat, lässt sie stehen
   (`AiState::defense_hold`).
 
-Der Sweep `--preset feldzug` zeigt das in ganzen Partien; `crates/sim/tests/campaign.rs`
+Der Sweep `--preset feldzug` zeigt das in ganzen Partien, mit den Belagerungstagen je Weg,
+den gefallenen Welten nach dem überwiegenden Weg, den Plünderungen (je Seed in der
+Tabelle), der Beute und den Verbänden, die an Bord ohne Nachschub verloren gingen; `crates/sim/tests/campaign.rs`
 prüft einen solchen Krieg Tag für Tag und urteilt über mehrere Seeds zusammen: dass
 Gemeinschaften enden, Truppen nach einem Feldzug an Land gehen, geschrumpfte
 Gemeinschaften ihre Verteidigung kürzen und keine Flotte lange mit leerem Tank fern
@@ -1283,9 +1358,14 @@ eine Gemeinschaft diplomatisch tun kann, ist ein Befehl, für den Spieler wie f�
   Verbund, bei Verbündeten (Verteidigung, Union), im Krieg oder mit gewährter
   Durchfahrt; ihre Wege meiden alles andere, und wer den Zugang verliert (ein Friede, ein
   entzogenes Recht), darf durch dasselbe Gebiet hinaus. Die KI plant ihre Wege nach dem
-  Zugang und gewährt Durchfahrt, wem sie unter Nichtangriff verbunden ist. Der Schalter
-  steht vorerst aus: Eingeschaltet lehnt der Kern noch zu viele Marschbefehle der
-  Flottenführung ab (Warteplatz, Belagerung); bis dahin ändert gewährte Durchfahrt
+  Zugang und gewährt Durchfahrt, wem sie unter Nichtangriff verbunden ist; jeden
+  Marschbefehl prüft sie vorher wie der Kern. Der Schalter steht dennoch aus: Gemessen
+  (Vorgabe feldzug, 4 Seeds, 60 Jahre) lehnte der Kern eingeschaltet zwar nur noch
+  0,18 % der Befehle der KI ab (vor der Prüfung 30 %), aber die Flotten blieben fünf- bis
+  sechsmal so viele Tage mit leerem Tank liegen (3851 statt rund 600, längste Folge
+  1199 Tage): Flotten, die nach einem Frieden oder entzogener Durchfahrt in fremdem
+  Gebiet stehen und keinen Hafen mehr erreichen, und Flotten, deren Ziel unerreichbar
+  ist und die dann nirgends hinfahren. Bis das gelöst ist, ändert gewährte Durchfahrt
   nichts. Nachschub und Geleit gibt es in den Häfen jedes Verbündeten.
 - **Krieg** trägt ein Ziel (begrenzt oder Unterwerfung) und eine Bilanz aus genommener
   Bevölkerung, verlorenem Flottenwert und Kriegsmüdigkeit. Je größer der Vorsprung,
@@ -1301,8 +1381,16 @@ eine Gemeinschaft diplomatisch tun kann, ist ein Befehl, für den Spieler wie f�
   Jahre lang nicht, schlägt der stärkste von der KI geführte Souverän gegen den
   schwächsten zu, mit dem Ziel der Unterwerfung und ohne auf seine Aussicht zu warten. Ein
   Krieg zwischen zwei Souveränen endet dann nicht ohne Unterwerfung: Frieden ohne sie
-  nimmt niemand an, und nach `war_max_months` unterwirft sich, wer zurückliegt. So endet
-  auch eine Partie, in der eine Seite nie verhandelt.
+  nimmt niemand an, und nach `war_max_months` unterwirft sich, wer um wenigstens
+  `terms_tribute` zurückliegt. Liegt keiner so weit vorn, hat keiner den Krieg gewonnen:
+  Es wird Frieden, und der Schwächere (Machtanteil der Erhebung) stellt sich aus eigenem
+  Willen unter den Stärkeren (`war::Diktat::Yielded`); seine Welten gelten als
+  beigetreten, nicht als genommen, und die Chronik nennt es „ohne Sieger“. Zwei genommene
+  Kolonien wiegen so nicht die vierfache Übermacht auf (früher wurde eine Gemeinschaft mit
+  49 Mrd. Einwohnern und 1766 Stärke nach 16 Jahren Vasall einer mit 13 Mrd. und 640, die
+  zwei Kolonien genommen hatte), und wer sich im Endkampf nur verteidigt, verliert die
+  Metamorphose nicht, weil der Angreifer am Ende als genommen zählte; wer nur wartet,
+  nimmt aber auch nichts. So endet auch eine Partie, in der eine Seite nie verhandelt.
 - **Schutz und Vereinigung**: Ein Schützling tritt gewollt unter eine Schutzmacht (seine
   Welten gelten als beigetreten) und zahlt einen kleinen Tribut, ein Vasall einen
   größeren. Halten Union, Verflechtung (`merge_tie`) und kulturelle Nähe
@@ -1327,7 +1415,14 @@ den vier möglichen Anfangsmischungen (Schwerpunkt `anchor_main`, sonst `anchor_
 und mit einer weicheren Wahl (`observer_temperature`), denn die Lage kennt der
 Beobachter nur von außen. Was eine öffentliche Regel vorschreibt (Gründerzeit, unreife
 Stufe, Frieden im Krieg um Unterwerfung, Endkampf; `sim::diplomacy::rules`), ist kein
-Indiz, ebenso wenig der alltägliche Anteilstausch. Die Einschätzung ist ein Schluss aus
+Indiz, ebenso wenig der alltägliche Anteilstausch. Zwei weitere Taten sind öffentlich:
+ein **Embargo** (es verhängt nur, wer sich verschließt; gemessen an der Verschlossenheit
+der Profile, weich um `open` 0,55) und einmal im Jahr die **Rüstung** im Frieden
+(`continuous_evidence`): der Anteil an allen Flotten durch den Anteil an allen Einnahmen,
+mit dem Mittel der vier Grundhaltungen bei der öffentlichen Bedrohung auf das Maß
+`arm0 + arm1 · Bedrohung` umgerechnet, denn so bemisst die Führung ihre Rüstung. Ein
+**Freistaat** trägt die Grundhaltung seiner Herkunft, wie ihre Kultur, und wer die Herkunft
+kannte, beginnt mit dem halben Bild von ihr. Die Einschätzung ist ein Schluss aus
 Taten, nie ein Blick in die Führung; die Haltungen sind außerhalb der KI nicht lesbar,
 und der Spieler wird beurteilt wie jede KI. Fremde Flotten und Technik kennt niemand
 genau: Schätzungen sind Spannen, die mit dem Einblick schrumpfen.
@@ -1355,19 +1450,44 @@ Dossiers). Die Wahl wird ein Plan für `plan_years`:
 - **Frieden** nach Bilanz, Ziel und Müdigkeit: Wer vorn liegt, fordert, was das Band
   erlaubt (Tribut und die nächsten Kolonien des Gegners, bis `max_cede` Welten), auch
   müde; wer auf Unterwerfung aus ist, wartet bis zur halben Frist, solange er frisch ist
-  oder vorn liegt, und nimmt danach, was der Vorsprung erlaubt; wer weit zurückliegt,
-  gibt nach oder bietet Frieden ohne Bedingungen an.
+  oder vorn liegt, und nimmt danach, was der Vorsprung erlaubt; wer um `terms_tribute`
+  zurückliegt, kauft sich mit Tribut frei. Frieden ohne Bedingungen bietet an, wer müde
+  ist, solange keiner deutlich vorn liegt, oder wer nach `status_quo_months` ohne
+  Vorsprung keine Aussicht sieht.
 - **Schutz**: Kleine suchen einmal im Jahr Schutz bei der, der sie am meisten zutrauen.
 
 Wie verschieden die Grundhaltungen handeln, zeigt `cargo sweep` (Tabelle „Verhalten je
 wahrer Grundhaltung“, mit dem Merkmal `reveal` in `crates/headless`), und wie gut die
 Beobachter sie erkennen, die Zeile „Einschätzungen freier Gemeinschaften“ (Treffer in
-den Jahren 45 bis 120 und je Grundhaltung, mit einer Warnung unter 40 % im Jahr 60).
-Drei Spieler nach Drehbuch stehen als `--preset diplomat` (sucht die Vereinigung, nie
-Krieg), `--preset eroberer` (greift vom Jahr 20 an schwache Nachbarn mit dem Ziel der
-Unterwerfung an und führt seine Flotten selbst) und `--preset verweigerer` (schlägt nie
-etwas vor und antwortet nie) bereit; die KI behandelt sie wie jede andere Gemeinschaft.
-Der Sweep warnt, wenn Gemeinschaft 0 in mehr als 60 % der Partien überdauert.
+den Jahren 45 bis 120 und je Grundhaltung, mit einer Warnung unter 40 % im Jahr 60) und
+die Zeilen „Einschätzungen am Ende“ (auch getrennt nach freien Gründern, Untergeordneten
+und Abgespaltenen, mit ihren Verwechslungen). Drei Spieler nach Drehbuch stehen bereit;
+die KI behandelt sie wie jede andere Gemeinschaft, besondere Regeln für sie gibt es
+nicht:
+
+- `--preset diplomat` sucht die Vereinigung und führt nie Krieg: Verträge Stufe um Stufe
+  mit den kulturell Nächsten, Anteilstausch, die Vereinigung unter eigener Führung oder,
+  ist der Partner um ein Viertel stärker, unter dessen Führung; Schutz für Kleine und für
+  bedrohte Partner unter Nichtangriff, die weniger als halb so stark sind. Zur
+  Abschreckung hält sie ihre Flotte vom Jahr 30 an auf dem Vierfachen der Startflotte.
+  Erklärt ihr jemand den Krieg, bietet sie Frieden an, ohne Bedingungen oder, wenn sie
+  vorn liegt, gegen Tribut (Welten nimmt sie nie); Tribut zahlt sie ab 4 Punkten
+  Rückstand, Welten tritt sie erst ab 8 ab, und unterwirft sich erst ab 40. Klein und
+  bedroht sucht sie Schutz beim stärksten Partner unter Verteidigung oder Union.
+- `--preset eroberer` greift vom Jahr 20 an den schwächsten seiner drei nächsten Nachbarn
+  mit dem Ziel der Unterwerfung an, sobald seine Flotte dessen geschätzte erreicht, und
+  führt seine Flotten selbst, wie das Drehbuch `eroberung`. Nach zwei Jahren mit Vorsprung nimmt er Tribut, ein Krieg,
+  der nach vier Jahren nichts einbringt, endet ohne Bedingungen, und zwischen zwei
+  Kriegen erholt er sich, bis die Kriegsmüdigkeit unter 40 liegt. Den Rücken hält er
+  sich mit Handel und Nichtangriff frei; einem Vertragspartner, den er angreifen will,
+  kündigt er vorher.
+- `--preset verweigerer` schlägt nie etwas vor und antwortet nie.
+
+Der Sweep nennt, was aus Gemeinschaft 0 wurde (führt den überdauernden Verbund, ist sein
+Schützling, ist in ihm aufgegangen, ist sein Vasall), und warnt, wenn sie in mehr als
+80 % der Partien überdauert: Ein guter Spieler soll meist bestehen, aber nicht, weil
+niemand ihn herausfordert. `cargo headless run --trace` gibt statt der letzten Einträge
+jeden Eintrag der Chronik zu Diplomatie, Krieg und Ende über die ganze Partie aus.
 
 Das Lesemodell für die Oberfläche ist `sim::diplomacy::view`: `relation_view` und
 `overview` zeigen je Paar, was der Betrachter wissen darf (Stufenleiter mit Gründen,
@@ -1399,13 +1519,48 @@ Jahre) und je wahrer Grundhaltung, und schreibt all das in die CSV (`ending`,
 
 Welches Ende eine Partie nimmt, folgt aus der Mischung der Haltungen: Wo Kooperative den
 Ton angeben, wachsen Verbünde durch Vereinigung zusammen; wo Expansionistische und
-Misstrauische überwiegen, wiegt die Eroberung schwerer. Gemessen über 16 Seeds und 250
-Jahre (`cargo sweep --seeds 0..16 --years 250`): Ohne Spieler endet jede Partie
-(Metamorphose 5, Auslöschung 11, zwischen den Jahren 75 und 155, im Median 104), ebenso
-mit jedem der drei Spieler nach Drehbuch (`--preset diplomat`, `eroberer`,
-`verweigerer`: je 16 von 16, spätestens im Jahr 169). Der Spieler nach Drehbuch
-überdauert als Diplomat in 4, als Eroberer in 1 und als Verweigerer in 4 der 16
-Partien.
+Misstrauische überwiegen, wiegt die Eroberung schwerer. Gemessen über 250 Jahre, auf den
+Seeds, an denen die Hebel eingestellt wurden (0..32 bzw. 0..16), und zur Gegenprobe auf
+neuen Seeds (40..56), an denen nichts eingestellt wurde:
+
+| Lauf | Seeds | Metamorphose | Auslöschung | Jahr (frühestens, Median, spätestens) | Gemeinschaft 0 |
+|---|---|---|---|---|---|
+| ohne Spieler | 0..32 | 14 | 18 | 69, 107, 178 | – |
+| ohne Spieler | 40..56 | 7 | 9 | 81, 100, 169 | – |
+| `--preset diplomat` | 0..16 | 9 | 7 | 70, 100, 130 | führt 7, aufgegangen 6, Vasall 3 |
+| `--preset diplomat` | 40..56 | 8 | 8 | 72, 97, 158 | führt 6, aufgegangen 5, Vasall 5 |
+| `--preset eroberer` | 0..16 | 2 | 14 | 32, 89, 128 | führt 5, Vasall 11 |
+| `--preset eroberer` | 40..56 | 1 | 15 | 29, 75, 129 | führt 11, Vasall 5 |
+
+Jede Partie endet genau einmal. Die Streuung zwischen Seed-Bereichen ist groß: Was eine
+Zeile über 16 Partien sagt, ist eine Spanne, keine Eigenschaft des Spiels. Die Dossiers
+nennen am Ende die wahre Grundhaltung zuerst in 37 bis 46 % (ohne Spieler 41 % auf
+0..32, 44 % auf 40..56; im Jahr 60 je 49 %; Zufall 25 %); eine frühere Messung von 47 %
+und 51 % auf 0..32 hielt auf neuen Seeds nicht (dort 33 %). Die Prüfung
+`behaviour_identifies_archetype` (Merkmal `reveal`, nur mit `--ignored`) misst 64 %
+gegen ihre Grenze von 60 %.
+
+Plündern ist jetzt selten: ohne Spieler 9 von 1047 gefallenen Welten (0 bis 1 %), mit
+Drehbuch 0 bis 4 Welten je 16 Partien; vorher 15 bis 18 %, meist um wenige hundert
+Credits. Gewollt waren eher 3 bis 8 %; `sack_min_months` und `sack_greed` sind die Hebel.
+
+Belagerungen enden ohne Spieler (0..32) 480-mal im Sturm, 316-mal durch Aushungern und
+251-mal durch Übergabe; nach dem Weg, der die meisten Tage galt, gezählt sind es 619
+Aushungern, 322 Sturm und 106 Beschuss. Beides stimmt: Die meisten Belagerungen hungern
+aus (85 % der Belagerungstage) und enden mit einem billigen Sturm auf die geschwächte
+Garnison; die Chronik meldet dann „gestürmt“.
+
+Vorher (Meilenstein 6) gewann der Diplomat nach Drehbuch nur in 5 von 16 Partien die
+Metamorphose und überdauerte in 4, der Eroberer in 1; ohne Spieler endeten 58 % der
+Kriege ohne Bedingungen, und die Dossiers trafen am Ende zu 39 %. Eine Zwischenmessung
+(„diplomat 12 von 16, führt 12“) galt nur auf den Seeds, an denen eingestellt wurde; auf
+neuen Seeds waren es 8 von 16, und zweimal endete eine Partie in der Auslöschung, obwohl
+der Diplomat den überdauernden Verbund führte, weil der Endkampf ohne Sieger den
+Angreifer als genommen zählte. Seit der Schwächere sich dort aus eigenem Willen
+unterstellt, zählt er als beigetreten. Der Eroberer überdauerte auf neuen Seeds vorher
+in keiner Partie, weil das Drehbuch ferne Ziele mit halbem Tank anfuhr und nach wenigen
+Tagen wieder abzog; seit es nur Ziele in Reichweite eines Hafens wählt, führt er in 5
+bis 11 von 16 Partien.
 
 ## Stand
 

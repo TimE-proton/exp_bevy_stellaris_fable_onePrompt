@@ -519,6 +519,9 @@ pub struct SiegeBalance {
     pub berth_per_segment: f64,
     /// Höchster Nachschub in Tagen, den Truppen beim Einschiffen mitnehmen.
     pub supply_days_cap: u16,
+    /// Auf so viele Tage füllt der Staat den Nachschub von Truppen an Bord in einem Hafen
+    /// auf (höchstens `supply_days_cap`).
+    pub aboard_supply_days: u16,
     /// Anteil einer Landungswelle, den aktive Geschütze je Stufe abfangen, und Obergrenze.
     pub landing_loss: f64,
     pub landing_loss_cap: f64,

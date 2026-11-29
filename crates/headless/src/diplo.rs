@@ -2,7 +2,7 @@
 
 use sim::diplomacy::{Archetype, TreatyKind};
 use sim::endgame::Ending;
-use sim::harness::{RunSummary, YearMark};
+use sim::harness::{FirstFate, RunSummary, YearMark};
 
 /// Jahre, zu denen die Zahl der souveränen Verbünde gezeigt wird.
 const MARK_YEARS: [u64; 6] = [25, 50, 75, 100, 150, 200];
@@ -262,13 +262,26 @@ pub fn print(runs: &[RunSummary], years: u64) {
         })
         .count();
     if !ended.is_empty() {
+        let fate = |wanted: FirstFate| {
+            ended
+                .iter()
+                .filter(|run| run.first_fate == Some(wanted))
+                .count()
+        };
         println!(
-            "Gemeinschaft 0 überdauert in {first} von {} beendeten Partien.",
-            ended.len()
+            "Gemeinschaft 0 überdauert in {first} von {} beendeten Partien; aus eigenem Willen im Verbund der Überlebenden in {} (führt {}, Schützling {}, aufgegangen {}); Vasall {}.",
+            ended.len(),
+            fate(FirstFate::Leads) + fate(FirstFate::Ward) + fate(FirstFate::Joined),
+            fate(FirstFate::Leads),
+            fate(FirstFate::Ward),
+            fate(FirstFate::Joined),
+            fate(FirstFate::Vassal),
         );
-        if ended.len() >= 8 && first as f64 > 0.60 * ended.len() as f64 {
+        // Ein guter Spieler soll meist bestehen; fast immer zu bestehen, hieße, dass ihm
+        // niemand die Stirn bietet.
+        if ended.len() >= 8 && first as f64 > 0.80 * ended.len() as f64 {
             println!(
-                "Warnung: Gemeinschaft 0 überdauert in mehr als 60 % der Partien; führt sie ein Spieler nach Drehbuch, ist seine Strategie zu stark."
+                "Warnung: Gemeinschaft 0 überdauert in mehr als 80 % der Partien; führt sie ein Spieler nach Drehbuch, ist seine Strategie zu stark."
             );
         }
     }
@@ -284,6 +297,37 @@ pub fn print(runs: &[RunSummary], years: u64) {
         println!(
             "Einschätzungen am Ende: {:.0} % von {judged} Dossiers nennen die wahre Grundhaltung zuerst (Zufall: 25 %)",
             100.0 * hits / judged as f64
+        );
+        let mut split = [[0u32; 2]; 3];
+        for run in runs {
+            for (sum, add) in split.iter_mut().zip(run.accuracy_split) {
+                sum[0] += add[0];
+                sum[1] += add[1];
+            }
+        }
+        let mut confusion = [[[0u32; 4]; 4]; 3];
+        for run in runs {
+            for (class, add) in confusion.iter_mut().zip(run.confusion_split) {
+                for (row, add) in class.iter_mut().zip(add) {
+                    for (slot, add) in row.iter_mut().zip(add) {
+                        *slot += add;
+                    }
+                }
+            }
+        }
+        let share = |pair: [u32; 2]| 100.0 * pair[0] as f64 / pair[1].max(1) as f64;
+        println!(
+            "  über freie Gründer {:.0} % von {}, über Untergeordnete {:.0} % von {}, über Abgespaltene {:.0} % von {}",
+            share(split[0]),
+            split[0][1],
+            share(split[1]),
+            split[1][1],
+            share(split[2]),
+            split[2][1]
+        );
+        println!(
+            "  am Ende, Zeile = wahre, Spalte = geschätzte Grundhaltung (koop/opp/miss/exp): Gründer {:?}, Untergeordnete {:?}, Abgespaltene {:?}",
+            confusion[0], confusion[1], confusion[2]
         );
     }
 }
@@ -330,8 +374,15 @@ fn ending_short(run: &RunSummary) -> Option<String> {
             Some(format!("{name}{archetype}"))
         })
         .unwrap_or_else(|| "niemand".into());
+    let fate = match run.first_fate {
+        Some(FirstFate::Leads) => "; G0 führt",
+        Some(FirstFate::Ward) => "; G0 Schützling",
+        Some(FirstFate::Vassal) => "; G0 Vasall",
+        Some(FirstFate::Joined) => "; G0 aufgegangen",
+        _ => "",
+    };
     Some(format!(
-        "{} J{} ({survivor})",
+        "{} J{} ({survivor}{fate})",
         outcome.ending.label(),
         outcome.year()
     ))

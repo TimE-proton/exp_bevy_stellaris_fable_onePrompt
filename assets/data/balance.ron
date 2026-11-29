@@ -466,11 +466,11 @@
                 capital_bonus: 3.0,
                 // Truppen: für einen Sturm das storm_ratio-Fache der geschätzten
                 // Verteidiger an der Oberfläche, mindestens das occupation_margin-Fache
-                // der Besatzungstruppe; mit supply_days Tagen Nachschub. Auf Truppen und
+                // der Besatzungstruppe; mit supply_days Tagen Nachschub (so viel, wie an Bord geht). Auf Truppen und
                 // Treibstoff wartet ein Feldzug höchstens muster_days Tage.
                 storm_ratio: 1.5,
                 occupation_margin: 1.25,
-                supply_days: 90,
+                supply_days: 120,
                 muster_days: 120,
                 // Den letzten eigenen Hafen vor dem Ziel verlässt die Flotte mit diesem
                 // Tankinhalt: Jeder Tag im Orbit zählt.
@@ -483,17 +483,30 @@
                 // (mal 0,5 bis 1,5 nach dem Wagemut der Gemeinschaft, mal haste, wenn
                 // Entsatz droht); dazu der verlorene Anteil der Truppe mal loss_weight,
                 // der Beute mal prize_weight, des Rumpfs mal hull_weight. Mit 0,001 je Tag
-                // wiegen hundert Tage Warten so schwer wie ein Zwanzigstel der Truppe:
-                // Wo der Tank reicht und kein Entsatz droht, wird ausgehungert; fern der
-                // eigenen Häfen, unter Zeitdruck oder gegen schwache Garnisonen gestürmt.
+                // wiegen hundert Tage Warten so schwer wie ein Vierzigstel der Truppe:
+                // Wo der Tank reicht, kein Entsatz droht und die Garnison stark ist, wird
+                // ausgehungert; fern der eigenen Häfen, unter Zeitdruck, mit teurer Flotte
+                // oder gegen schwache Garnisonen gestürmt.
                 day_cost: 0.001,
                 // Dazu je Tag Sold und Wartung der Flotte im Verhältnis zum Wert der
                 // Beute, mal upkeep_weight: Eine Flotte über dem Ziel fehlt überall sonst.
-                upkeep_weight: 0.3,
-                loss_weight: 2.0,
+                // Gezahlt wird beides auch im Hafen; es zählt nur der entgangene Nutzen.
+                // Gemessen (8 Seeds, 60 Jahre, nach dem Weg, der die meisten Tage galt): Mit
+                // 0,3, loss_weight 2 und haste 3 fielen unter der Vorgabe feldzug 64 % der
+                // Welten im Sturm, 35 % durch Aushungern und 1 % unter Beschuss; mit 0,12,
+                // 3,5, haste 4 und prize_ruthless 1,5 sind es 49, 48 und 3 %, ohne Vorgabe
+                // 35, 60 und 4 %: Es entscheidet die Stärke der Garnison. (Nach dem
+                // Ausgang gezählt endet die Mehrzahl im Sturm, oft nach langem Aushungern;
+                // zuletzt unter feldzug 162 Aushungern, 141 Sturm, 13 Beschuss nach dem
+                // überwiegenden Weg bei 202 Stürmen und 34 Aushungerungen nach Ausgang.)
+                upkeep_weight: 0.12,
+                loss_weight: 3.5,
                 prize_weight: 1.0,
+                // Die Beute wiegt nur 1 − prize_ruthless × Raublust (siehe unten bei den
+                // Plünderungen): Raublustige Gemeinschaften beschießen eher.
+                prize_ruthless: 1.5,
                 hull_weight: 1.5,
-                haste: 3.0,
+                haste: 4.0,
                 stick: 0.15,
                 // Kein Flächenbeschuss auf Welten, an deren Betrieben die Gemeinschaft
                 // selbst so viel hält.
@@ -506,8 +519,21 @@
                 sorties: 3,
                 retry_days: 720,
                 land_after_days: 30,
-                // Geplündert wird, wenn die Kasse weniger als so viele Monate Flotte deckt.
+                // Plündern: aus Not, wenn die Kasse weniger als sack_below_months Monate
+                // Flotte deckt oder der Sold im Rückstand ist; aus Raublust, wenn das
+                // Gewicht der Beute mal fehlende Vertragstreue der Haltung (eine
+                // Opportunistin rund 0,5, eine Expansionistin rund 0,43, Kooperative und
+                // Misstrauische kaum 0,06), mal 0,5 bis 1,5 nach dem Wagemut, und dazu
+                // sack_grudge, wenn der Verteidiger eigenes Vermögen vernichtet hat,
+                // sack_greed erreichen. In jedem Fall nur, wenn die Beute wenigstens
+                // sack_min_months Monatseinnahmen ausmacht. Nie dort, wo die Gemeinschaft
+                // selbst mehr als area_stake_max besitzt. Mit sack_greed 0,5 und ohne
+                // Mindestbeute plünderte die KI 15 bis 18 % der gefallenen Welten, oft
+                // um wenige hundert Credits; gewollt sind wenige, aber spürbare Fälle.
                 sack_below_months: 3.0,
+                sack_greed: 0.6,
+                sack_grudge: 0.15,
+                sack_min_months: 0.5,
                 // Im Krieg hält die Hauptwelt Truppen für diesen Anteil der Plätze der
                 // Hauptflotte bereit; beim Einschiffen bleibt garrison_keep der
                 // planmäßigen Garnison zurück.
@@ -822,6 +848,9 @@
         berth_per_segment: 0.5,
         // So viele Tage Nachschub nehmen Truppen beim Einschiffen höchstens mit.
         supply_days_cap: 120,
+        // Truppen an Bord zehren täglich von ihrem Nachschub (army_idle_supply je Verband);
+        // in einem Hafen füllt der Staat ihn auf so viele Tage auf.
+        aboard_supply_days: 120,
         // Aktive Geschütze fangen je Stufe diesen Anteil einer Landungswelle ab.
         landing_loss: 0.04,
         landing_loss_cap: 0.4,
