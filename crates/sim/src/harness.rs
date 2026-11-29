@@ -8,7 +8,7 @@ use crate::economy::Economy;
 use crate::endgame::{Endgame, Outcome};
 use crate::fleet::{Fleets, Stance, yard_slots};
 use crate::galaxy::Galaxy;
-use crate::ids::{FleetId, PlanetId, PolityId};
+use crate::ids::{FleetId, PlanetId, PolityId, SystemId};
 use crate::polity::{Polities, Succession, SuccessionParams};
 use crate::state::{SaveGame, SimConfig, SimState, hash_world, new_game};
 use crate::tech::Research;
@@ -1309,13 +1309,18 @@ impl WarScript {
 
     /// Führt den Eroberungszug von `a` einen Tag weiter, mit gewöhnlichen Befehlen:
     ///
-    /// - Ziel ist die Welt des Gegners, die dem eigenen Sitz am nächsten liegt und nicht
-    ///   sein Sitz ist, solange `a` ihm noch keine Welt genommen hat; danach sein Sitz.
+    /// - Ziel ist die Welt des Gegners, die einem eigenen oder verbündeten Hafen am
+    ///   nächsten liegt und nicht sein Sitz ist, solange `a` ihm noch keine Welt genommen
+    ///   hat; danach sein Sitz. Gewählt wird nur, was vom nächsten Hafen aus mit vollem
+    ///   Tank nach Hin- und Rückweg noch [`CONQUEST_STATION_FUEL`] im Orbit erlaubt; erst
+    ///   wenn nichts so nah liegt, die nächste Welt überhaupt.
     /// - Zu Hause vereinigen sich die Flotten mit der größten dort; kein Neubau läuft
     ///   einzeln aus. Jede Flotte schifft zu Hause ein, was an Regulären bereitsteht und
-    ///   an Bord passt, fährt mit vollen Tanks im Blockadeauftrag zum Ziel und belagert es. Mit
-    ///   fast leeren Tanks kehrt sie heim und kommt wieder; ebenso, wenn die Welt reif
-    ///   zur Übernahme ist, aber weder am Boden noch an Bord eine Truppe steht.
+    ///   an Bord passt, fährt mit vollen Tanks im Blockadeauftrag über den Hafen am Ziel,
+    ///   wo sie noch einmal voll tankt, zum Ziel und belagert es. Reicht der Tank nur noch
+    ///   für den Rückweg zu diesem Hafen, fährt sie dorthin, tankt und kommt wieder; leer
+    ///   gefahren sucht sie den nächsten Hafen. Ist die Welt reif zur Übernahme, aber
+    ///   weder am Boden noch an Bord steht eine Truppe, holt sie die Truppen von zu Hause.
     /// - Eine Belagerung, die älter ist als `siege.max_siege_days`, hebt das Drehbuch auf
     ///   und setzt neu an.
     /// - In den ersten zehn Tagen einer Belagerung wird gezielt gefeuert, danach
@@ -1325,7 +1330,7 @@ impl WarScript {
     pub fn conduct(sim: &mut Headless, a: PolityId) {
         use crate::siege::{Fire, SiegeOrders, Sieges};
         let mut commands: Vec<SimCommand> = Vec::new();
-        {
+        'plan: {
             let world = sim.world();
             let (data, galaxy, polities) =
                 (world.resource::<GameData>(), sim.galaxy(), sim.polities());
@@ -1337,6 +1342,57 @@ impl WarScript {
             };
             let Some(home) = own.capital else { return };
             let home_system = galaxy.planet(home).system;
+            // Der eigene oder verbündete Hafen, der einer Welt am nächsten liegt: Dort fasst
+            // die Flotte vor dem Ziel noch einmal Treibstoff, und dorthin kehrt sie mit dem
+            // Rest zurück, der für den Rückweg reicht. Ziel ist nur, was von dort mit vollem
+            // Tank lange genug zu halten ist; sonst käme die Flotte mit halbem Tank an,
+            // kehrte nach wenigen Tagen um und begänne von vorn.
+            let fuel_per_distance = data.balance.military.fuel_per_distance as f64;
+            let port = |system: SystemId| {
+                crate::fleet::supply_port(galaxy, diplomacy, a, system)
+                    && !fleets.is_blockaded(system)
+            };
+            let nearest_port = |from: SystemId| {
+                let (lengths, _) = galaxy.distances_from(from, |_| true);
+                (0..galaxy.systems.len())
+                    .map(SystemId::from_index)
+                    .filter(|system| port(*system) && lengths[system.index()].is_finite())
+                    .min_by(|x, y| {
+                        lengths[x.index()]
+                            .total_cmp(&lengths[y.index()])
+                            .then(x.cmp(y))
+                    })
+                    .map(|system| (system, lengths[system.index()] as f64))
+            };
+            // Wohin eine Flotte von `from` aus nach `to` fährt: geradewegs, wenn der Tank
+            // bis dorthin reicht, sonst erst in den nächsten Hafen.
+            let via = |fleet: &crate::fleet::Fleet, to: SystemId| {
+                let from = fleet.route.first().copied().unwrap_or(fleet.system);
+                let (lengths, _) = galaxy.distances_from(from, |_| true);
+                let need = lengths[to.index()] as f64 * fuel_per_distance + 0.05;
+                if (fleet.min_fuel() as f64) >= need.min(0.95) {
+                    to
+                } else {
+                    nearest_port(from).map_or(to, |(port, _)| port)
+                }
+            };
+            // Die Flotten sammeln sich zu Hause, über den nächsten Hafen, wenn der Tank
+            // nicht reicht: ohne Gegner, oder wenn nichts in Reichweite liegt. Sonst lägen
+            // sie leer gefahren, wo der letzte Krieg sie ließ; die KI führt sie nicht mehr.
+            let gather = |commands: &mut Vec<SimCommand>| {
+                for fleet in fleets.of(a) {
+                    let heading = fleet.route.last().copied().unwrap_or(fleet.system);
+                    if fleet.is_ready() && !fleet.in_battle && heading != home_system {
+                        let to = via(fleet, home_system);
+                        if to != heading {
+                            commands.push(SimCommand::MoveFleet {
+                                fleet: fleet.id,
+                                to,
+                            });
+                        }
+                    }
+                }
+            };
             // Den Gegner des eigenen Krieges zuerst, sonst den mit der kleinsten Nummer.
             let own_war = diplomacy.enemies_of(a).filter(|enemy| {
                 diplomacy
@@ -1344,22 +1400,38 @@ impl WarScript {
                     .is_some_and(|war| war.attacker == diplomacy.head(a))
             });
             let Some(enemy) = own_war.min().or_else(|| diplomacy.enemies_of(a).min()) else {
-                return;
+                gather(&mut commands);
+                break 'plan;
             };
             let seat = polities.get(enemy).capital;
-            let hops = galaxy.hops_from(home_system);
+            let leg = |system: SystemId| {
+                nearest_port(system).map_or(f64::INFINITY, |(_, length)| length * fuel_per_distance)
+            };
+            let in_reach =
+                |system: SystemId| 0.9 - 2.0 * leg(system) - 0.05 >= CONQUEST_STATION_FUEL;
             let taken = galaxy
                 .planets_of(a)
                 .any(|planet| sieges.defense(planet.id).occupied_from == Some(enemy));
-            let outlying = galaxy
-                .planets_of(enemy)
-                .filter(|planet| Some(planet.id) != seat)
-                .min_by_key(|planet| (hops[planet.system.index()], planet.id))
-                .map(|planet| planet.id);
-            let Some(target) = outlying.filter(|_| !taken).or(seat) else {
-                return;
+            let closest = |filter: &dyn Fn(&crate::galaxy::Planet) -> bool| {
+                galaxy
+                    .planets_of(enemy)
+                    .filter(|planet| filter(planet))
+                    .map(|planet| (leg(planet.system), planet.id))
+                    .min_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)))
+                    .map(|(_, planet)| planet)
+            };
+            let outlying = closest(&|planet| Some(planet.id) != seat && in_reach(planet.system));
+            let seat_in_reach = seat.filter(|seat| in_reach(galaxy.planet(*seat).system));
+            let Some(target) = outlying.filter(|_| !taken).or(seat_in_reach).or(outlying) else {
+                // Nichts in Reichweite: bis ein Hafen näher am Gegner liegt oder der Krieg
+                // endet.
+                gather(&mut commands);
+                break 'plan;
             };
             let world_of = galaxy.planet(target);
+            let (gate, back) = nearest_port(world_of.system)
+                .map(|(gate, length)| (gate, length * fuel_per_distance + 0.05))
+                .unwrap_or((home_system, 0.1));
             let mut home_left = sieges.defense(home).regulars;
             // Reif zur Übernahme, aber niemand da, der sie annimmt: Die Garnison ist
             // zerfallen, am Boden und an Bord steht keine Truppe, und zu Hause warten
@@ -1424,15 +1496,24 @@ impl WarScript {
                     .get(&fleet.id)
                     .map_or(0.0, |force| force.troops);
                 let assigned = sieges.assign.get(&fleet.id) == Some(&target);
-                // Mit fast leeren Tanks geht es heim, von wo auch immer: Ohne Treibstoff
-                // hält niemand einen Orbit.
-                let dry = fleet.min_fuel() < 0.1;
+                // Mit fast leeren Tanks geht es in den nächsten Hafen, von wo auch immer:
+                // Ohne Treibstoff hält niemand einen Orbit. Über dem Ziel bricht sie auf,
+                // solange der Rest noch bis zum Hafen am Ziel reicht.
+                let fuel = fleet.min_fuel() as f64;
+                let dry = fuel < 0.1;
                 let at_home = fleet.system == home_system;
-                if fleet.system == world_of.system && !dry && !at_home {
-                    if (ripe && berths(fleet) >= 1.0) || (!assigned && !strong(fleet)) {
+                if fleet.system == world_of.system && !at_home {
+                    if fuel < back.max(0.1) {
+                        if gate != fleet.system {
+                            commands.push(SimCommand::MoveFleet {
+                                fleet: fleet.id,
+                                to: gate,
+                            });
+                        }
+                    } else if (ripe && berths(fleet) >= 1.0) || (!assigned && !strong(fleet)) {
                         commands.push(SimCommand::MoveFleet {
                             fleet: fleet.id,
-                            to: home_system,
+                            to: via(fleet, home_system),
                         });
                     } else if !assigned {
                         commands.push(SimCommand::BeginSiege {
@@ -1480,6 +1561,33 @@ impl WarScript {
                             fleet: fleet.id,
                             stance: Stance::Blockade,
                         });
+                        // Über den Hafen am Ziel, wenn es einen anderen gibt.
+                        let to = if gate == home_system {
+                            world_of.system
+                        } else {
+                            gate
+                        };
+                        commands.push(SimCommand::MoveFleet {
+                            fleet: fleet.id,
+                            to,
+                        });
+                    }
+                    continue;
+                }
+                // Wer leer fährt, während zu Hause Truppen warten, holt sie erst.
+                let fetch = aboard <= 0.0 && home_left >= 1.0 && berths(fleet) >= 1.0;
+                if fleet.system == gate && fleet.route.is_empty() {
+                    // Im Hafen am Ziel: voll tanken, dann zum Ziel.
+                    if fetch || !strong(fleet) {
+                        commands.push(SimCommand::MoveFleet {
+                            fleet: fleet.id,
+                            to: via(fleet, home_system),
+                        });
+                    } else if fleet.min_fuel() >= 0.9 {
+                        commands.push(SimCommand::SetStance {
+                            fleet: fleet.id,
+                            stance: Stance::Blockade,
+                        });
                         commands.push(SimCommand::MoveFleet {
                             fleet: fleet.id,
                             to: world_of.system,
@@ -1487,18 +1595,33 @@ impl WarScript {
                     }
                     continue;
                 }
-                // Unterwegs: Wer leer fährt, während zu Hause Truppen warten, holt sie erst.
-                let fetch = aboard <= 0.0 && home_left >= 1.0 && berths(fleet) >= 1.0;
-                let to = if dry || fetch || !strong(fleet) {
-                    home_system
-                } else {
+                // Unterwegs oder anderswo: mit leerem Tank in den nächsten Hafen, sonst
+                // zum Hafen am Ziel oder, mit vollem Tank oder schon auf dem Weg, zum Ziel.
+                let heading = fleet.route.last().copied();
+                let to = if dry {
+                    nearest_port(fleet.route.first().copied().unwrap_or(fleet.system))
+                        .map_or(home_system, |(port, _)| port)
+                } else if fetch || !strong(fleet) {
+                    via(fleet, home_system)
+                } else if heading == Some(world_of.system) || heading == Some(gate) {
+                    continue;
+                } else if fleet.min_fuel() >= 0.9 {
                     world_of.system
+                } else {
+                    gate
                 };
                 commands.push(SimCommand::MoveFleet {
                     fleet: fleet.id,
                     to,
                 });
             }
+            // Ein Marschbefehl an den Ort, an dem die Flotte ohne Weg schon liegt, ist keiner.
+            commands.retain(|command| match command {
+                SimCommand::MoveFleet { fleet, to } => fleets
+                    .get(*fleet)
+                    .is_none_or(|fleet| !(fleet.route.is_empty() && fleet.system == *to)),
+                _ => true,
+            });
             // Die laufende Belagerung des Ziels.
             if let Some(siege) = sieges.siege(target).filter(|siege| siege.attacker == a) {
                 let defense = sieges.defense(target);
@@ -1830,6 +1953,11 @@ pub fn holdout_player() -> Vec<ScriptedEvent> {
         },
     }]
 }
+
+/// Ziel des Eroberungszugs nach Drehbuch ([`WarScript::conduct`]) ist nur eine Welt, über
+/// der eine Flotte, die im nächsten Hafen voll getankt hat, nach Hin- und Rückweg noch
+/// diesen Tankstand verbrauchen darf (etwa 80 Tage im Orbit).
+const CONQUEST_STATION_FUEL: f64 = 0.3;
 
 /// Das Drehbuch „Eroberer“: Die erste Gemeinschaft führt ein Spieler nach Drehbuch, der
 /// erobert ([`PlayerStyle::Conqueror`]). Er hebt vom Jahr 15 an Truppen aus, hält seine
