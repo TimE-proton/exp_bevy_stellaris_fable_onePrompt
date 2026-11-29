@@ -60,7 +60,14 @@ darf beliebig oft stehen:
 - `--preset eroberung`: Gemeinschaft 0 hebt vom Jahr 20 an Truppen aus, erklärt zu Beginn
   des Jahres 25 ihrem nächsten Nachbarn den Krieg, belagert zuerst dessen nächste Welt
   und dann seinen Sitz und schließt zu Beginn des Jahres 45 Frieden, wenn er dann noch
-  besteht. Ihre Flotten führt das Drehbuch mit gewöhnlichen Befehlen; so zeigen Sweeps
+  besteht. Ihre Flotten führt das Drehbuch mit gewöhnlichen Befehlen
+  (`WarScript::conduct`): Ziel ist nur eine Welt, über der eine Flotte, die im nächsten
+  eigenen oder verbündeten Hafen voll getankt hat, nach Hin- und Rückweg noch 0,3 des
+  Tanks verbrauchen darf; dort tankt sie vor dem Ziel, dorthin kehrt sie mit dem Rest für
+  den Rückweg zurück, und liegt nichts in Reichweite, sammeln sich die Flotten zu Hause.
+  (Vorher kam die Flotte zu fernen Zielen mit halbem Tank an, kehrte nach wenigen Tagen
+  um und blieb auf dem Heimweg leer liegen: Im Drehbuch „eroberer“ wurden 636
+  Belagerungen begonnen und 416 aufgehoben, mit 71303 Flottentagen leerem Tank.) So zeigen Sweeps
   Belagerungen, Eroberungen und das Ende einer Gemeinschaft mit einem Angreifer nach
   festem Plan; den Verteidiger führt die KI.
   Der Sweep nennt dazu je Seed die Belagerungen nach Ausgang, die gefallenen Welten und
@@ -1110,7 +1117,10 @@ ohne Zufall; Prognose, Tests und Partie rufen dieselbe.
   Flotte in einem Hafen (eigen oder verbündet, nicht blockiert, nicht im Gefecht), kauft
   der Staat den Nachschub am Markt des Systems auf `aboard_supply_days` Tage nach, aus dem
   Rüstungsetat wie beim Einschiffen. Ist er aufgebraucht, schmilzt die Truppe um
-  `strand_rate` je Tag; dass die letzte Ration verzehrt ist, meldet die Chronik. Hält die
+  `strand_rate` je Tag, außer in einem eigenen Hafen (auch im Gefecht im Orbit): Dort
+  lebt sie von der eigenen Welt, auch wenn der Markt nichts hergibt. Dass die Truppe
+  hungert, meldet die Chronik einmal, auch wenn sie schon ohne Nachschub an Bord ging,
+  und erst wieder, wenn sie zwischendurch versorgt war. Hält die
   Flotte den Orbit über eigenen Truppen am Boden, geht ihr Nachschub zu ihnen, bis auf
   einen Monat für die Verbände, die noch an Bord sind.
 - **Orbit.** Belagern kann eine Flotte, die im System liegt, einsatzbereit ist und
@@ -1172,9 +1182,13 @@ ohne Zufall; Prognose, Tests und Partie rufen dieselbe.
   Verteidigung mit Plan, Grenzen und
   Kosten; und `command_block` nennt zu jedem Befehl der Belagerung den Grund, aus dem der
   Kern ihn jetzt ablehnen würde.
-- **Chronik:** Beginn und Ende einer Blockade, Beginn einer Belagerung, jeder Wechsel
-  der Phase, Schiffe und Flotten, die an die Verteidigung einer Welt verloren gehen,
-  Übergabe, Plünderung, Verlust der Hauptwelt und Ende einer Gemeinschaft.
+- **Chronik:** Beginn und Ende einer Blockade, sobald sie `day::BLOCKADE_TELL_DAYS` (3)
+  Tage gehalten hat (eine Flotte, die nur durchzieht, sperrt ein System für einen Tag;
+  vorher endeten zwei Drittel der gemeldeten Blockaden am nächsten Tag), Beginn einer
+  Belagerung, jede Phase, die sie zum ersten Mal erreicht (fällt sie zurück, etwa weil
+  der Beschuss endet, steht nichts), Schiffe und Flotten, die an die Verteidigung einer
+  Welt verloren gehen, Übergabe, Plünderung, Verlust der Hauptwelt, Ende einer
+  Gemeinschaft und, einmal je Hunger, wenn Truppen an Bord ohne Nachschub sind.
 - **KI.** Die Gemeinschaften belagern und verteidigen selbst, siehe den nächsten
   Abschnitt. Das Drehbuch `eroberung` führt daneben einen Angreifer nach festem Plan vor.
 
@@ -1368,11 +1382,15 @@ eine Gemeinschaft diplomatisch tun kann, ist ein Befehl, für den Spieler wie f�
   schwächsten zu, mit dem Ziel der Unterwerfung und ohne auf seine Aussicht zu warten. Ein
   Krieg zwischen zwei Souveränen endet dann nicht ohne Unterwerfung: Frieden ohne sie
   nimmt niemand an, und nach `war_max_months` unterwirft sich, wer um wenigstens
-  `terms_tribute` zurückliegt; liegt keiner so weit vorn, unterwirft sich der Schwächere
-  (Machtanteil der Erhebung). Zwei genommene Kolonien wiegen so nicht die vierfache
-  Übermacht auf (früher wurde eine Gemeinschaft mit 49 Mrd. Einwohnern und 1766 Stärke
-  nach 16 Jahren Vasall einer mit 13 Mrd. und 640, die zwei Kolonien genommen hatte). So
-  endet auch eine Partie, in der eine Seite nie verhandelt.
+  `terms_tribute` zurückliegt. Liegt keiner so weit vorn, hat keiner den Krieg gewonnen:
+  Es wird Frieden, und der Schwächere (Machtanteil der Erhebung) stellt sich aus eigenem
+  Willen unter den Stärkeren (`war::Diktat::Yielded`); seine Welten gelten als
+  beigetreten, nicht als genommen, und die Chronik nennt es „ohne Sieger“. Zwei genommene
+  Kolonien wiegen so nicht die vierfache Übermacht auf (früher wurde eine Gemeinschaft mit
+  49 Mrd. Einwohnern und 1766 Stärke nach 16 Jahren Vasall einer mit 13 Mrd. und 640, die
+  zwei Kolonien genommen hatte), und wer sich im Endkampf nur verteidigt, verliert die
+  Metamorphose nicht, weil der Angreifer am Ende als genommen zählte; wer nur wartet,
+  nimmt aber auch nichts. So endet auch eine Partie, in der eine Seite nie verhandelt.
 - **Schutz und Vereinigung**: Ein Schützling tritt gewollt unter eine Schutzmacht (seine
   Welten gelten als beigetreten) und zahlt einen kleinen Tribut, ein Vasall einen
   größeren. Halten Union, Verflechtung (`merge_tie`) und kulturelle Nähe
@@ -1458,7 +1476,7 @@ nicht:
   bedroht sucht sie Schutz beim stärksten Partner unter Verteidigung oder Union.
 - `--preset eroberer` greift vom Jahr 20 an den schwächsten seiner drei nächsten Nachbarn
   mit dem Ziel der Unterwerfung an, sobald seine Flotte dessen geschätzte erreicht, und
-  führt seine Flotten selbst. Nach zwei Jahren mit Vorsprung nimmt er Tribut, ein Krieg,
+  führt seine Flotten selbst, wie das Drehbuch `eroberung`. Nach zwei Jahren mit Vorsprung nimmt er Tribut, ein Krieg,
   der nach vier Jahren nichts einbringt, endet ohne Bedingungen, und zwischen zwei
   Kriegen erholt er sich, bis die Kriegsmüdigkeit unter 40 liegt. Den Rücken hält er
   sich mit Handel und Nichtangriff frei; einem Vertragspartner, den er angreifen will,
