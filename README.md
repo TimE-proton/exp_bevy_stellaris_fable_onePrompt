@@ -902,9 +902,11 @@ für die Gemeinschaft des Spielers und nur, wenn sich etwas ändern soll.
   steht. Marschiert wird außerhalb eines Angriffs nur auf Wegen, an denen kein Gegner
   steht. Gibt es keinen solchen Weg, läuft eine Flotte fern jedem Hafen trotzdem den
   nächsten an (zuerst einen, an dem kein Gegner steht), aber keinen, an dem eine Flotte
-  liegt, mit der sie eben im Gefecht stand: Dort wiche die eine der anderen nur wieder
-  aus, Gefecht um Gefecht. Aus demselben Grund geht sie nicht an ihren Warteplatz,
-  solange eine solche Flotte dort steht.
+  liegt, mit der sie in den letzten `rematch_days` im Gefecht stand: Dort wiche die eine
+  der anderen nur wieder aus, Gefecht um Gefecht. Aus demselben Grund geht sie nicht an
+  ihren Warteplatz, solange eine solche Flotte dort steht. Truppen an Bord, die kein
+  Feldzug mehr braucht, bringt sie zuerst in einen eigenen Hafen (ein verbündeter nimmt
+  sie nicht auf).
 - **Häfen.** Als Hafen zählt der KI jedes System, in dem ihre Flotten Vorräte fassen
   können: das eigene Gebiet und die Häfen von Verbündeten (`supply_port`), nicht
   blockiert. Werften zählen nur im eigenen Gebiet. Einem Eindringling stellt sich eine
@@ -1216,7 +1218,9 @@ in `balance.ron` unter `military.ai.siege`.
   Flotten (`AiState::is_reserved`); im Gefecht befiehlt die Grundhaltung auch ihr den
   Rückzug.
 - **Aushungern, stürmen, beschießen.** Unter den drei Wegen der Karte gilt der
-  billigste, der die Welt nimmt, bevor der Rückweg nicht mehr im Tank ist, ohne die
+  billigste, der die Welt nimmt, bevor der Rückweg zum nächsten Hafen und eine Reserve
+  von 15 % nicht mehr im Tank sind (mit 5 % kamen die Flotten nach langem Aushungern
+  leer an), ohne die
   Flotte mehr als `hull_limit` ihres Rumpfs und die Truppe mehr als
   `siege.storm_loss_limit` zu kosten. Die Kosten zählen in Anteilen der Beute: Tage
   (`day_cost` und dazu Sold und Wartung der Flotte je Tag im Verhältnis zur Beute mal

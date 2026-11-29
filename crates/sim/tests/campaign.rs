@@ -37,6 +37,19 @@ fn sieges(sim: &Headless) -> &Sieges {
     sim.world().resource::<Sieges>()
 }
 
+/// Hat die Gemeinschaft einen eigenen Hafen, der nicht blockiert ist? Nur dort gehen
+/// Truppen an Land; ohne einen solchen zählen Truppen an Bord nicht als müßig.
+fn can_land(sim: &Headless, polity: sim::ids::PolityId) -> bool {
+    let world = sim.world();
+    let galaxy = sim.galaxy();
+    let diplomacy = world.resource::<sim::diplomacy::Diplomacy>();
+    let fleets = world.resource::<sim::fleet::Fleets>();
+    galaxy.systems.iter().any(|system| {
+        sim::fleet::supply_base(galaxy, diplomacy, polity, system.id)
+            && !fleets.is_blockaded(system.id)
+    })
+}
+
 #[test]
 fn the_ai_besieges_takes_worlds_and_ends_a_community_in_wars_it_leads_itself() {
     // Das Drehbuch „Feldzug" in einer ganzen Partie: Es erklärt nur die Kriege. Vom
@@ -73,6 +86,7 @@ fn the_ai_besieges_takes_worlds_and_ends_a_community_in_wars_it_leads_itself() {
             if !at_war.is_at_war(polity.id)
                 || plan.campaign.is_some()
                 || day < plan.campaign_end + levers.land_after_days + 30
+                || !can_land(&sim, polity.id)
             {
                 continue;
             }
@@ -230,6 +244,7 @@ fn watch_campaign_game(seed: u64, years: u64) -> Watched {
             if war
                 && plan.campaign.is_none()
                 && day >= plan.campaign_end + levers.siege.land_after_days + 30
+                && can_land(&sim, polity.id)
             {
                 watched.idle_troop_months += fleets
                     .of(polity.id)

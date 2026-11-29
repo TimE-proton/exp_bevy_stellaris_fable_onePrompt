@@ -817,6 +817,18 @@ fn lead_at_war(
         .filter(|sighting| plan.met.contains_key(&sighting.fleet))
         .map(Sighting::position)
         .collect();
+    // Dieselben Systeme, aber nur für Gefechte, die keine `rematch_days` zurückliegen: Einen
+    // Hafen oder Warteplatz meidet eine Flotte ihretwegen nicht länger, sonst läge sie, wenn
+    // es ihr einziger ist, bis zum Ende von `elusive_days` mit leerem Tank fest.
+    let lately: BTreeSet<SystemId> = sightings(data, sit.fleets, id)
+        .iter()
+        .filter(|sighting| {
+            plan.met
+                .get(&sighting.fleet)
+                .is_some_and(|meeting| sit.day < meeting.day + levers.rematch_days)
+        })
+        .map(Sighting::position)
+        .collect();
     let nobody: ClassValues = [0.0; 6];
     let foes_at = |system: SystemId| foes.get(&system).unwrap_or(&nobody);
     let clear = |index: usize| !foes.contains_key(&SystemId::from_index(index));
@@ -1005,15 +1017,16 @@ fn lead_at_war(
         };
         // Ein Hafen für eine Flotte, die nicht in einem liegt: der nächste, zu dem der Weg
         // an keinem Gegner vorbeiführt; gibt es keinen, der nächste, an dem keiner steht,
-        // dann der nächste, an dem keine Flotte steht, mit der die eigene eben im Gefecht
-        // stand: Dort wiche die eine der anderen nur wieder aus, Gefecht um Gefecht, auch
-        // mit leerem Tank. Sonst bleibt sie, wo sie ist, bis der Hafen wieder frei ist.
+        // dann der nächste, an dem keine Flotte steht, mit der die eigene in den letzten
+        // `rematch_days` im Gefecht stand: Dort wiche die eine der anderen nur wieder aus,
+        // Gefecht um Gefecht, auch mit leerem Tank. Sonst bleibt sie, wo sie ist, bis der
+        // Hafen wieder frei ist oder das Gefecht so lange zurückliegt.
         let shelter = || {
             safe_base(false)
                 .or_else(|| nearest(&distance, |index| theatre.bases[index] && clear(index)))
                 .or_else(|| {
                     nearest(&distance, |index| {
-                        theatre.bases[index] && !known.contains(&SystemId::from_index(index))
+                        theatre.bases[index] && !lately.contains(&SystemId::from_index(index))
                     })
                 })
                 .unwrap_or(at)
@@ -1125,6 +1138,36 @@ fn lead_at_war(
             }
         }
 
+        // Truppen an Bord, die kein Feldzug mehr braucht, gehen zuerst in einem eigenen
+        // Hafen an Land (`siege::land_idle_troops`): Ein verbündeter Hafen nimmt sie nicht
+        // auf, und auf einer Unternehmung fehlten sie der Verteidigung.
+        let idle_troops = plan.campaign.is_none()
+            && sit.day >= plan.campaign_end + levers.siege.land_after_days
+            && sit
+                .sieges
+                .embarked
+                .get(&fleet.id)
+                .is_some_and(|force| force.troops > 0.0);
+        if idle_troops && !sit.galaxy.owns_planet_in(id, at) {
+            // Ein Hafen ohne Gegner, sonst einer ohne Flotte, mit der sie eben im Gefecht
+            // stand: Dort wiche die eine der anderen nur wieder aus.
+            let own_port = |index: usize| {
+                theatre.bases[index] && sit.galaxy.owns_planet_in(id, SystemId::from_index(index))
+            };
+            let home_port =
+                nearest(&distance, |index| own_port(index) && clear(index)).or_else(|| {
+                    nearest(&distance, |index| {
+                        own_port(index) && !lately.contains(&SystemId::from_index(index))
+                    })
+                });
+            if let Some(port) = home_port {
+                plan.operations.remove(&fleet.id);
+                hand.set_stance(fleet, Stance::Escort);
+                hand.move_fleet(fleet, port);
+                continue;
+            }
+        }
+
         // --- Verteidigung zuerst: einem Eindringling begegnen, wo die Kräfte reichen. ---
         let is_main = main == Some(fleet.id) || total(&force) >= 0.5 * navy;
         if !intruded.is_empty() {
@@ -1191,28 +1234,6 @@ fn lead_at_war(
                 }
             }
             continue;
-        }
-
-        // Truppen an Bord, die kein Feldzug mehr braucht, gehen zuerst in einem eigenen
-        // Hafen an Land (`siege::land_idle_troops`): Ein verbündeter Hafen nimmt sie nicht
-        // auf, und auf einer Unternehmung fehlten sie der Verteidigung.
-        let idle_troops = plan.campaign.is_none()
-            && sit.day >= plan.campaign_end + levers.siege.land_after_days
-            && sit
-                .sieges
-                .embarked
-                .get(&fleet.id)
-                .is_some_and(|force| force.troops > 0.0);
-        if idle_troops && !sit.galaxy.owns_planet_in(id, at) {
-            let home_port = nearest(&distance, |index| {
-                theatre.bases[index] && sit.galaxy.owns_planet_in(id, SystemId::from_index(index))
-            });
-            if let Some(port) = home_port {
-                plan.operations.remove(&fleet.id);
-                hand.set_stance(fleet, Stance::Escort);
-                hand.move_fleet(fleet, port);
-                continue;
-            }
         }
 
         // Ein neues Schiff fasst erst Treibstoff.
@@ -1390,15 +1411,17 @@ fn lead_at_war(
         let wary = sit.day < plan.no_offensive_before && theatre.bases[at.index()];
         // Steht dort eine Flotte, mit der die eigene eben im Gefecht stand, bleibt sie fern:
         // Das Treffen wiederholte sich nur, und entschieden würde nichts.
-        let to =
-            if tenable(station) && !wary && way_clear(station.index()) && !known.contains(&station)
-            {
-                station
-            } else if theatre.bases[at.index()] {
-                at
-            } else {
-                shelter()
-            };
+        let to = if tenable(station)
+            && !wary
+            && way_clear(station.index())
+            && !lately.contains(&station)
+        {
+            station
+        } else if theatre.bases[at.index()] {
+            at
+        } else {
+            shelter()
+        };
         if !fuelling {
             hand.move_fleet(fleet, to);
         }

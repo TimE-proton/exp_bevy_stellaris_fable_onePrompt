@@ -38,7 +38,7 @@ use crate::siege::{
 use std::collections::BTreeMap;
 
 /// Was nach dem Rückweg von einer Belagerung noch im Tank sein soll.
-const FUEL_RESERVE: f64 = 0.08;
+const FUEL_RESERVE: f64 = 0.15;
 /// Stufen, in denen die Verteidigungspläne gekürzt werden, wenn der Haushalt sie nicht
 /// trägt.
 const PLAN_SCALES: [f64; 5] = [1.0, 0.75, 0.5, 0.25, 0.0];
