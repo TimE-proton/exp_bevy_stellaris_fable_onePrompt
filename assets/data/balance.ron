@@ -466,11 +466,11 @@
                 capital_bonus: 3.0,
                 // Truppen: für einen Sturm das storm_ratio-Fache der geschätzten
                 // Verteidiger an der Oberfläche, mindestens das occupation_margin-Fache
-                // der Besatzungstruppe; mit supply_days Tagen Nachschub. Auf Truppen und
+                // der Besatzungstruppe; mit supply_days Tagen Nachschub (so viel, wie an Bord geht). Auf Truppen und
                 // Treibstoff wartet ein Feldzug höchstens muster_days Tage.
                 storm_ratio: 1.5,
                 occupation_margin: 1.25,
-                supply_days: 90,
+                supply_days: 120,
                 muster_days: 120,
                 // Den letzten eigenen Hafen vor dem Ziel verlässt die Flotte mit diesem
                 // Tankinhalt: Jeder Tag im Orbit zählt.
@@ -521,12 +521,16 @@
                 // Gewicht der Beute mal fehlende Vertragstreue der Haltung (eine
                 // Opportunistin rund 0,5, eine Expansionistin rund 0,43, Kooperative und
                 // Misstrauische kaum 0,06), mal 0,5 bis 1,5 nach dem Wagemut, und dazu
-                // sack_grudge, wenn der
-                // Verteidiger eigenes Vermögen vernichtet hat, sack_greed erreichen. Nie
-                // dort, wo die Gemeinschaft selbst mehr als area_stake_max besitzt.
+                // sack_grudge, wenn der Verteidiger eigenes Vermögen vernichtet hat,
+                // sack_greed erreichen. In jedem Fall nur, wenn die Beute wenigstens
+                // sack_min_months Monatseinnahmen ausmacht. Nie dort, wo die Gemeinschaft
+                // selbst mehr als area_stake_max besitzt. Mit sack_greed 0,5 und ohne
+                // Mindestbeute plünderte die KI 15 bis 18 % der gefallenen Welten, oft
+                // um wenige hundert Credits; gewollt sind wenige, aber spürbare Fälle.
                 sack_below_months: 3.0,
-                sack_greed: 0.5,
+                sack_greed: 0.6,
                 sack_grudge: 0.15,
+                sack_min_months: 0.5,
                 // Im Krieg hält die Hauptwelt Truppen für diesen Anteil der Plätze der
                 // Hauptflotte bereit; beim Einschiffen bleibt garrison_keep der
                 // planmäßigen Garnison zurück.

@@ -226,6 +226,11 @@ pub struct SiegeContext {
     pub berths_free: f64,
     /// Darf der Feldzug noch einmal heimkehren und wiederkommen?
     pub sorties_left: bool,
+    /// Tage, die der Nachschub der Truppen an Bord noch reicht, abzüglich der Tage des
+    /// Rückwegs zum nächsten eigenen Hafen; unendlich ohne Truppen an Bord.
+    pub aboard_days: f64,
+    /// Was eine Plünderung einbrächte, in Monatseinnahmen der Gemeinschaft.
+    pub loot_months: f64,
 }
 
 /// Warum eine Belagerung aufgehoben wird.
@@ -325,7 +330,18 @@ pub fn decide(data: &GameData, card: &SiegeCard, context: &SiegeContext) -> Sieg
             && (*course == Course::Starve
                 || forecast.own_losses <= balance.storm_loss_limit * force)
     });
-    let usable = days_on_station(data, card.fuel, context.fuel_home);
+    // Auch der Nachschub der Truppen an Bord begrenzt die Zeit über dem Ziel: Ein Weg,
+    // der länger braucht, als er reicht, ließe sie hungern, bevor sie landen.
+    let fed = context.aboard_days - ABOARD_MARGIN_DAYS;
+    if card.troops.embarked > 0.0 && fed <= 0.0 && card.troops.army <= 0.0 {
+        return again(Withdraw::Refuel);
+    }
+    let usable =
+        days_on_station(data, card.fuel, context.fuel_home).min(if card.troops.embarked > 0.0 {
+            fed.max(0.0)
+        } else {
+            f64::INFINITY
+        });
     if usable <= 0.0 {
         return if in_reach {
             again(Withdraw::Refuel)
@@ -441,13 +457,14 @@ pub fn decide(data: &GameData, card: &SiegeCard, context: &SiegeContext) -> Sieg
 }
 
 /// Plündert die Gemeinschaft die Welt nach ihrem Fall? Nie, wo sie selbst mehr als
-/// `area_stake_max` der Betriebe hält. Aus Not, wenn die Kasse weniger als
+/// `area_stake_max` der Betriebe hält, und nie um weniger als `sack_min_months`
+/// Monatseinnahmen. Aus Not, wenn die Kasse weniger als
 /// `sack_below_months` Monate Flotte deckt oder der Sold im Rückstand ist. Sonst, wenn
 /// die Raublust, mal 0,5 bis 1,5 nach dem Wagemut, und der Groll gegen den Verteidiger
 /// (`sack_grudge`) zusammen `sack_greed` erreichen.
 pub fn wants_sack(data: &GameData, stake: f64, context: &SiegeContext) -> bool {
     let levers = &data.balance.military.ai.siege;
-    if stake > levers.area_stake_max {
+    if stake > levers.area_stake_max || context.loot_months < levers.sack_min_months {
         return false;
     }
     if context.treasury_months < levers.sack_below_months || context.in_arrears {
@@ -1118,8 +1135,8 @@ fn still_worth(
 }
 
 /// Beendet den Feldzug und gibt die Flotte der Grundhaltung zurück: Sie läuft den
-/// nächsten eigenen Hafen an, statt über dem Ziel liegen zu bleiben, bis ihr Tank leer
-/// ist.
+/// nächsten eigenen Hafen an, an dem kein Gegner steht (gibt es keinen, den nächsten),
+/// statt über dem Ziel liegen zu bleiben, bis ihr Tank leer ist.
 fn release(sit: &Situation, plan: &mut MilitaryPlan, hand: &mut Hand, id: PolityId, fleet: &Fleet) {
     plan.campaign = None;
     plan.campaign_end = sit.day;
@@ -1129,9 +1146,17 @@ fn release(sit: &Situation, plan: &mut MilitaryPlan, hand: &mut Hand, id: Polity
         .into_iter()
         .filter(|system| supply_base(sit.galaxy, sit.diplomacy, id, *system))
         .collect();
-    if let Some(port) = last_port(sit, id, &own, fleet.system) {
-        let enemies: Vec<PolityId> = sit.diplomacy.enemies_of(id).collect();
-        let foes = foes_by_system(sit, id, &enemies);
+    let enemies: Vec<PolityId> = sit.diplomacy.enemies_of(id).collect();
+    let foes = foes_by_system(sit, id, &enemies);
+    // Zuerst ein Hafen, an dem kein Gegner steht.
+    let clear: Vec<SystemId> = own
+        .iter()
+        .copied()
+        .filter(|system| !foes.contains_key(system))
+        .collect();
+    let port =
+        last_port(sit, id, &clear, fleet.system).or_else(|| last_port(sit, id, &own, fleet.system));
+    if let Some(port) = port {
         let open = sit.diplomacy.access_map(sit.galaxy, sit.data, id);
         hand.move_fleet_around(sit.galaxy, &open, fleet, port, |system| {
             foes.contains_key(&system)
@@ -1202,6 +1227,13 @@ fn run_campaign(
     match campaign.stage {
         CampaignStage::Muster => {
             hand.set_stance(fleet, Stance::Escort);
+            // Steht am Sammelplatz ein Gegner, dem die Flotte nicht gewachsen ist, sammelt
+            // sie dort nicht: Sie liefe hin, wiche aus und käme wieder, Gefecht um Gefecht
+            // ohne Verlust. Am Ziel liegt das nicht.
+            if foes.contains_key(&staging.system) && odds_at(staging.system) < ai.defend_odds {
+                give_up(plan, hand, true, false);
+                return;
+            }
             if !docked_in(staging.system) {
                 // Auch unterwegs wartet ein Feldzug nicht ewig: Bleibt der Sammelplatz
                 // unerreichbar oder verkauft der Hafen keinen Treibstoff, gibt er nach der
@@ -1268,6 +1300,17 @@ fn run_campaign(
             }
         }
         CampaignStage::March => {
+            if fleet.system != target.system
+                && docked_in(fleet.system)
+                && supply_port(sit.galaxy, sit.diplomacy, id, fleet.system)
+                && foes.contains_key(&fleet.system)
+                && odds_at(fleet.system) < ai.defend_odds
+            {
+                // Im Hafen vor dem Ziel steht ihr ein Gegner gegenüber, dem sie nicht
+                // gewachsen ist: aufgeben, statt dort Gefecht um Gefecht auszuweichen.
+                give_up(plan, hand, true, false);
+                return;
+            }
             if docked_in(target.system) {
                 campaign.stage = CampaignStage::Siege;
                 campaign.stage_day = sit.day;
@@ -1371,6 +1414,21 @@ fn run_campaign(
                     troops_home: troops_ready(sit, id, staging.id),
                     berths_free: berths_of(data, fleet) - troops - card.troops.army,
                     sorties_left: campaign.sorties < levers.sorties,
+                    aboard_days: aboard_days(sit, id, fleet, way),
+                    loot_months: {
+                        let loot = crate::siege::conquest::sack_value(
+                            &data.balance.siege,
+                            sit.economy,
+                            sit.finance,
+                            target.id,
+                        );
+                        let revenue = monthly_revenue(sit, id, plan.usual_revenue);
+                        if revenue > 0.0 {
+                            loot / revenue
+                        } else {
+                            f64::INFINITY
+                        }
+                    },
                 };
                 let decision = decide(data, &card, &context);
                 match decision.withdraw {
@@ -1412,6 +1470,53 @@ fn run_campaign(
         }
     }
     plan.campaign = Some(campaign);
+}
+
+/// Die Einnahmen der Gemeinschaft je Monat: das Mittel der letzten drei Monate, ohne
+/// solche `usual`.
+fn monthly_revenue(sit: &Situation, id: PolityId, usual: f64) -> f64 {
+    let recent: Vec<f64> = sit.economy.budget(id).map_or_else(Vec::new, |budget| {
+        budget
+            .history
+            .iter()
+            .rev()
+            .take(3)
+            .map(|month| to_credits(month.revenue))
+            .collect()
+    });
+    if recent.is_empty() {
+        usual
+    } else {
+        recent.iter().sum::<f64>() / recent.len() as f64
+    }
+}
+
+/// So viele Tage Reserve hält eine belagernde Flotte am Nachschub der Truppen an Bord über
+/// den Rückweg hinaus.
+const ABOARD_MARGIN_DAYS: f64 = 10.0;
+
+/// Tage, die der Nachschub an Bord der Flotte noch reicht, abzüglich der Tage, die sie über
+/// `way` zum nächsten eigenen Hafen braucht; unendlich ohne Truppen an Bord.
+fn aboard_days(sit: &Situation, id: PolityId, fleet: &Fleet, way: f64) -> f64 {
+    let Some(force) = sit
+        .sieges
+        .embarked
+        .get(&fleet.id)
+        .filter(|force| force.troops > 0.0)
+    else {
+        return f64::INFINITY;
+    };
+    let daily = force.troops * sit.data.balance.siege.army_idle_supply;
+    if daily <= 0.0 {
+        return f64::INFINITY;
+    }
+    let speed = crate::fleet::map_speed(sit.data, sit.research, id) as f64;
+    let travel = if way.is_finite() && speed > 0.0 {
+        way / speed
+    } else {
+        0.0
+    };
+    force.supply / daily - travel
 }
 
 /// Truppen, die noch an Bord einer Flotte ohne Feldzug sind, gehen in einem eigenen
@@ -1874,6 +1979,8 @@ mod tests {
         troops_home: 0.0,
         berths_free: 0.0,
         sorties_left: true,
+        aboard_days: f64::INFINITY,
+        loot_months: 1.0,
     };
 
     fn forecast_of(card: &SiegeCard, course: Course) -> crate::siege::Forecast {
@@ -1973,6 +2080,33 @@ mod tests {
         assert_eq!(
             decide(&data, &middling, &ruthless).course,
             Some(Course::Area)
+        );
+    }
+
+    #[test]
+    fn troops_aboard_whose_supply_runs_short_go_home_before_they_starve() {
+        let (data, card) = card_of(6.0, 10.0, 18.0);
+        assert!(card.troops.embarked > 0.0 && card.troops.army <= 0.0);
+        // Reichlich Nachschub an Bord: Die Belagerung geht weiter.
+        let fed = SiegeContext {
+            aboard_days: 200.0,
+            ..CALM
+        };
+        assert_eq!(decide(&data, &card, &fed).withdraw, None);
+        // Reicht er nur noch für den Rückweg und weniger als die Reserve: heim.
+        let hungry = SiegeContext {
+            aboard_days: ABOARD_MARGIN_DAYS - 1.0,
+            ..CALM
+        };
+        assert_eq!(
+            decide(&data, &card, &hungry).withdraw,
+            Some(Withdraw::Refuel)
+        );
+        // Ohne Truppen an Bord zählt er nicht.
+        let (data, bare) = card_of(6.0, 10.0, 0.0);
+        assert_ne!(
+            decide(&data, &bare, &hungry).withdraw,
+            Some(Withdraw::Refuel)
         );
     }
 
@@ -2082,7 +2216,7 @@ mod tests {
         };
         assert!(wants_sack(&data, 0.0, &greedy));
         let timid = SiegeContext {
-            boldness: 0.2,
+            boldness: 0.4,
             ..greedy
         };
         assert!(!wants_sack(&data, 0.0, &timid));
@@ -2105,6 +2239,15 @@ mod tests {
                 ..CALM
             }
         ));
+        // Um eine Beute unter sack_min_months Monatseinnahmen plündert niemand, auch
+        // nicht in der Not.
+        for context in [broke, greedy] {
+            let meagre = SiegeContext {
+                loot_months: levers.sack_min_months * 0.9,
+                ..context
+            };
+            assert!(!wants_sack(&data, 0.0, &meagre));
+        }
         // Wo die Gemeinschaft selbst viel besitzt, plündert sie auch in der Not nicht.
         assert!(!wants_sack(&data, levers.area_stake_max + 0.05, &broke));
         assert!(!wants_sack(&data, levers.area_stake_max + 0.05, &greedy));
@@ -2796,6 +2939,51 @@ mod tests {
             plan.campaign.map(|campaign| campaign.stage),
             Some(CampaignStage::March)
         );
+    }
+
+    #[test]
+    fn a_muster_is_abandoned_while_a_superior_foe_holds_the_staging_world() {
+        let mut scene = Scene::new();
+        let target = scene.planet;
+        scene.state.sieges.assign.clear();
+        // Die Flotte des Gegners, verdreifacht, liegt im System des Sammelplatzes.
+        let seat = scene.state.polities.get(ME).capital.unwrap();
+        let seat = scene.state.galaxy.planet(seat).system;
+        let ships = scene.state.fleets.list[1].ships.clone();
+        for _ in 0..2 {
+            scene.state.fleets.list[1]
+                .ships
+                .extend(ships.iter().cloned());
+        }
+        scene.place(1, seat);
+        // Ein zweiter eigener Hafen, nahe am Ziel und frei.
+        outpost_next_to_target(&mut scene);
+        scene.day = 50;
+        let mut ai = campaign_against(&scene, target, CampaignStage::Muster);
+        let sit = situation(&scene);
+        let fleet = sit.fleets.get(FleetId(0)).unwrap();
+        let foes = foes_by_system(&sit, ME, &[FOE]);
+        let levers = &sit.data.balance.military.ai;
+        assert!(
+            odds(
+                sit.data,
+                &own_values(sit.data, fleet),
+                &foes_around(&sit, &foes, seat),
+                1.0
+            ) < levers.defend_odds
+        );
+        let mut queue = CommandQueue::default();
+        lead_sieges(&sit, &mut ai, &mut queue, None);
+        let plan = ai.plan(ME);
+        assert_eq!(plan.campaign, None);
+        assert!(!plan.spurned.contains_key(&target));
+        assert!(plan.no_offensive_before > 50);
+        // Kein Marschbefehl zum Sammelplatz.
+        assert!(!queue.pending.iter().any(|queued| queued.command
+            == crate::command::SimCommand::MoveFleet {
+                fleet: FleetId(0),
+                to: seat
+            }));
     }
 
     #[test]

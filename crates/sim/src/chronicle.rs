@@ -33,6 +33,11 @@ pub struct Chronicle {
     pub entries: VecDeque<ChronicleEntry>,
     /// Zahl aller je geschriebenen Einträge.
     pub total: u64,
+    /// Texte, die [`Chronicle::push_unless_recent`] zuletzt schrieb, mit ihrem Takt: Die
+    /// Einträge selbst fallen nach [`Chronicle::CAPACITY`] heraus, oft schon vor Ablauf
+    /// des Fensters.
+    #[serde(default)]
+    pub repeats: std::collections::BTreeMap<String, u64>,
 }
 
 impl Chronicle {
@@ -74,16 +79,65 @@ impl Chronicle {
     ) -> bool {
         let text = text.into();
         let since = tick.saturating_sub(window);
-        let recent = self
-            .entries
-            .iter()
-            .rev()
-            .take_while(|entry| entry.tick >= since)
-            .any(|entry| entry.kind == kind && entry.text == text);
+        self.repeats.retain(|_, written| *written >= since);
+        let recent = self.repeats.contains_key(&text)
+            || self
+                .entries
+                .iter()
+                .rev()
+                .take_while(|entry| entry.tick >= since)
+                .any(|entry| entry.kind == kind && entry.text == text);
         if recent {
             return false;
         }
+        self.repeats.insert(text.clone(), tick);
         self.push(tick, kind, polity, None, text);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_repeated_text_stays_out_even_after_its_entry_fell_out_of_the_chronicle() {
+        let mut chronicle = Chronicle::default();
+        let window = 1000;
+        assert!(chronicle.push_unless_recent(0, window, ChronicleKind::Diplomacy, None, "Angebot"));
+        // Viele andere Einträge drängen den ersten aus der Chronik.
+        for tick in 1..=(Chronicle::CAPACITY as u64 + 10) {
+            chronicle.push(
+                tick,
+                ChronicleKind::Info,
+                None,
+                None,
+                format!("Eintrag {tick}"),
+            );
+        }
+        assert!(
+            !chronicle
+                .entries
+                .iter()
+                .any(|entry| entry.text == "Angebot")
+        );
+        // Innerhalb des Fensters bleibt dasselbe Angebot ungenannt, danach steht es wieder.
+        assert!(!chronicle.push_unless_recent(
+            900,
+            window,
+            ChronicleKind::Diplomacy,
+            None,
+            "Angebot"
+        ));
+        assert!(chronicle.push_unless_recent(
+            1001,
+            window,
+            ChronicleKind::Diplomacy,
+            None,
+            "Angebot"
+        ));
+        // Alte Vermerke verfallen.
+        chronicle.push_unless_recent(5000, window, ChronicleKind::Diplomacy, None, "Anderes");
+        assert_eq!(chronicle.repeats.len(), 1);
     }
 }

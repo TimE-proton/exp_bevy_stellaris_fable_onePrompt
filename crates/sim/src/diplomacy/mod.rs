@@ -1007,9 +1007,47 @@ fn settle_wars(
             continue;
         };
         let truce = succession.data.balance.military.truce_days;
+        if let war::Diktat::Yielded { lord } = diktat {
+            // Keiner hat gewonnen: Frieden, und der Schwächere stellt sich aus eigenem
+            // Willen unter den Stärkeren.
+            let ward = if lord == a { b } else { a };
+            succession.diplomacy.tally.peace(PeaceKind::Diktat);
+            let _ = make_peace(
+                succession.diplomacy,
+                succession.polities,
+                succession.chronicle,
+                tick,
+                a,
+                b,
+                succession.data.balance.military.truce_days,
+            );
+            let joined = succession.subordinate(ward, lord, true, tick).is_ok();
+            succession.chronicle.push(
+                tick,
+                ChronicleKind::Diplomacy,
+                Some(lord),
+                None,
+                format!(
+                    "Der Endkampf zwischen {} und {} endet ohne Sieger: {}.",
+                    succession.polities.get(a).name,
+                    succession.polities.get(b).name,
+                    if joined {
+                        format!(
+                            "{} erkennt die Führung von {} an",
+                            succession.polities.get(ward).name,
+                            succession.polities.get(lord).name
+                        )
+                    } else {
+                        "Beide schließen Frieden".to_string()
+                    }
+                ),
+            );
+            continue;
+        }
         let imposed = match diktat {
             war::Diktat::White => None,
             war::Diktat::Imposed { victor, terms } => Some((victor, terms)),
+            war::Diktat::Yielded { .. } => None,
         };
         let concluded = imposed.is_some_and(|(victor, terms)| {
             let yielder = if victor == a { b } else { a };

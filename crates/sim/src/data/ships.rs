@@ -646,6 +646,9 @@ pub struct SiegeAiBalance {
     pub sack_below_months: f64,
     pub sack_greed: f64,
     pub sack_grudge: f64,
+    /// Geplündert wird nur, was wenigstens so viele Monatseinnahmen der Gemeinschaft
+    /// einbrächte: Um ein paar hundert Credits nimmt niemand Narbe und Groll in Kauf.
+    pub sack_min_months: f64,
     /// Die Beute wiegt bei der Wahl des Wegs nur 1 − `prize_ruthless` × Raublust.
     pub prize_ruthless: f64,
     /// Anteil der Plätze der Hauptflotte, für den die Gemeinschaft im Krieg Truppen

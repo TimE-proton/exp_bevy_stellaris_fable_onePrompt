@@ -298,12 +298,18 @@ pub enum Diktat {
     /// Der Vorsprung entscheidet: Der Unterlegene zahlt (und wird unterworfen, wenn das
     /// Band es erlaubt).
     Imposed { victor: PolityId, terms: PeaceTerms },
+    /// Endkampf ohne deutlichen Vorsprung: Keiner hat den Krieg gewonnen, und der
+    /// Schwächere stellt sich aus eigenem Willen unter den Stärkeren (`lord`). Seine Welten
+    /// gelten als beigetreten, nicht als genommen: Wer sich nur verteidigt und stärker ist,
+    /// verliert so nicht die Metamorphose, und wer nur wartet, nimmt nichts.
+    Yielded { lord: PolityId },
 }
 
 /// Endkampf (`Endgame::final_struggle`), Krieg zwischen zwei souveränen Verbünden: Nach
 /// `war_max_months` unterwirft sich, wer deutlich zurückliegt (um `terms_tribute`), ohne
-/// Rücksicht auf Müdigkeit und Kriegsziel; liegt keiner deutlich vorn, unterwirft sich
-/// der Schwächere (`power` je Seite, Machtanteil der Erhebung). So endet der Stillstand
+/// Rücksicht auf Müdigkeit und Kriegsziel; liegt keiner deutlich vorn, stellt sich der
+/// Schwächere (`power` je Seite, Machtanteil der Erhebung) aus eigenem Willen unter den
+/// Stärkeren ([`Diktat::Yielded`]). So endet der Stillstand
 /// zweier Souveräne, die keinen Frieden zu Bedingungen schließen (etwa weil eine Seite
 /// nie antwortet), und zwei genommene Kolonien wiegen nicht die vierfache Übermacht auf.
 /// Vorher gilt [`diktat`].
@@ -322,12 +328,11 @@ pub fn final_diktat(
         return diktat(war, a, b, weariness, capital_taken, tick, levers);
     }
     let score = score_for(war, 0, weariness, levers);
-    let a_prevails = if score.abs() >= levers.terms_tribute {
-        score >= 0.0
-    } else {
-        power[0] >= power[1]
-    };
-    let (victor, yielder) = if a_prevails { (a, b) } else { (b, a) };
+    if score.abs() < levers.terms_tribute {
+        let lord = if power[0] >= power[1] { a } else { b };
+        return Some(Diktat::Yielded { lord });
+    }
+    let (victor, yielder) = if score >= 0.0 { (a, b) } else { (b, a) };
     Some(Diktat::Imposed {
         victor,
         terms: PeaceTerms {
@@ -482,35 +487,36 @@ mod tests {
     }
 
     #[test]
-    fn in_the_last_stand_a_clear_lead_decides_otherwise_the_stronger() {
+    fn in_the_last_stand_a_clear_lead_decides_otherwise_the_weaker_yields_to_the_stronger() {
         let levers = crate::data::GameData::load_workspace()
             .unwrap()
             .diplomacy
             .levers;
         let (a, b) = (PolityId(0), PolityId(1));
         let late = TICKS_PER_DAY * DAYS_PER_MONTH * levers.war_max_months as u64;
-        let victor = |war: &War, power: [f32; 2]| match final_diktat(
-            war,
-            a,
-            b,
-            [10.0, 10.0],
-            [false; 2],
-            power,
-            late,
-            &levers,
-        ) {
+        let decide = |war: &War, power: [f32; 2]| {
+            final_diktat(war, a, b, [10.0, 10.0], [false; 2], power, late, &levers)
+        };
+        let victor = |war: &War, power: [f32; 2]| match decide(war, power) {
             Some(Diktat::Imposed { victor, terms }) => {
                 assert!(terms.subjugate);
                 victor
             }
             other => panic!("{other:?}"),
         };
-        // Zwei genommene Kolonien: knapp vorn, aber die andere ist viermal so stark.
+        // Zwei genommene Kolonien: knapp vorn, aber die andere ist viermal so stark. Keiner
+        // hat gewonnen: Der Schwächere stellt sich unter den Stärkeren, aus eigenem Willen.
         let mut close = war();
         close.taken = [30.0, 0.0];
         assert!(score_for(&close, 0, [10.0, 10.0], &levers).abs() < levers.terms_tribute);
-        assert_eq!(victor(&close, [0.1, 0.4]), b);
-        assert_eq!(victor(&close, [0.4, 0.1]), a);
+        assert_eq!(
+            decide(&close, [0.1, 0.4]),
+            Some(Diktat::Yielded { lord: b })
+        );
+        assert_eq!(
+            decide(&close, [0.4, 0.1]),
+            Some(Diktat::Yielded { lord: a })
+        );
         // Ein deutlicher Vorsprung entscheidet gegen die Macht.
         let mut clear = war();
         clear.taken = [400.0, 0.0];

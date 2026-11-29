@@ -1147,8 +1147,12 @@ fn lead_at_war(
             } else {
                 hand.set_stance(fleet, Stance::Escort);
                 // Auch mit leerem Tank: Die Flotte schleppt sich nur, aber wer fern jedem
-                // Hafen liegen bleibt, kommt nie wieder zu Vorräten.
-                hand.move_fleet(fleet, refit.target);
+                // Hafen liegen bleibt, kommt nie wieder zu Vorräten. Wo es geht, um Systeme
+                // mit Gegnern herum: Sonst träfe sie dort auf sie, wiche zurück und käme
+                // wieder, mit leerem Tank Gefecht um Gefecht.
+                hand.move_fleet_around(sit.galaxy, &theatre.open, fleet, refit.target, |system| {
+                    system != refit.target && system != at && !clear(system.index())
+                });
                 continue;
             }
         }

@@ -570,30 +570,15 @@ fn wars_led_by_the_ai_do_not_repeat_the_same_empty_battle_or_sortie() {
             })
             .collect();
         // Gefechte, in denen niemand etwas verlor: Eine Seite wich der anderen nur aus.
-        // Nimmt die Seite, die das Feld hielt, danach eine Welt in diesem System, war das
-        // Ausweichen der Weg zur Belagerung, kein leeres Treffen: Es zählt nicht.
-        let endgame = sim.world().resource::<sim::endgame::Endgame>();
-        let taken_by = |system: sim::ids::SystemId, holder: PolityId| {
-            sim.galaxy().planets_in(system).any(|planet| {
-                planet.owner == Some(holder)
-                    && endgame.path_of(planet.id) == sim::endgame::Path::Forced
-            })
-        };
         let empty = reports
             .iter()
             .filter(|report| report.sides.iter().all(|side| side.lost_value <= 0.0))
-            .filter(|report| {
-                !report
-                    .sides
-                    .iter()
-                    .any(|side| side.held_field && taken_by(report.system, side.owner))
-            })
             .count();
         // (Seit die KI belagert und belagerte Welten entsetzt, kommen einige Treffen
         // über den Welten hinzu.)
         assert!(
             empty <= 8,
-            "Seed {seed}: {empty} von {} Gefechten ohne jeden Verlust und ohne genommene Welt",
+            "Seed {seed}: {empty} von {} Gefechten ohne jeden Verlust",
             reports.len()
         );
         // Wer angreift, hält im Mittel wenigstens zwei Wochen ein System gesperrt: Ein

@@ -82,8 +82,8 @@ pub struct Carrier {
     /// Kann sie heute Nachschub fassen? Sie liegt in einem Hafen nach [`supply_port`],
     /// kämpft nicht, und das System ist nicht blockiert.
     pub port: bool,
-    /// Liegt sie, ohne zu kämpfen, in einem eigenen Hafen nach [`supply_base`]? Dort
-    /// leben die Truppen von der eigenen Welt, auch wenn der Markt nichts hergibt.
+    /// Liegt sie in einem eigenen Hafen nach [`supply_base`]? Dort leben die Truppen von
+    /// der eigenen Welt, auch wenn der Markt nichts hergibt oder im Orbit gekämpft wird.
     pub home: bool,
 }
 
@@ -407,7 +407,6 @@ impl<'a> Orbit<'a> {
                         && !self.fleets.is_blockaded(fleet.system)
                         && supply_port(galaxy, diplomacy, fleet.owner, fleet.system),
                     home: fleet.is_docked()
-                        && !fleet.in_battle
                         && supply_base(galaxy, diplomacy, fleet.owner, fleet.system),
                 })
             })

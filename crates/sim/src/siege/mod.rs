@@ -872,6 +872,12 @@ pub struct Sieges {
     /// Beginn und Ende einer Blockade, und eine Einschließung hält daran durch ein Gefecht.
     #[serde(default)]
     pub closed: BTreeSet<SystemId>,
+    /// Seit welchem Tag jedes gesperrte System gesperrt ist, und welche Sperren die
+    /// Chronik gemeldet hat (siehe `day::BLOCKADE_TELL_DAYS`).
+    #[serde(default)]
+    pub closed_since: BTreeMap<SystemId, u64>,
+    #[serde(default)]
+    pub closed_told: BTreeSet<SystemId>,
     /// Flotten, deren Truppen an Bord hungern und deren Hunger die Chronik schon gemeldet
     /// hat: Gemeldet wird einmal, bis die Truppen wieder Nachschub haben.
     #[serde(default)]
