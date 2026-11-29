@@ -59,4 +59,31 @@ impl Chronicle {
         });
         self.total += 1;
     }
+
+    /// Wie [`Chronicle::push`], aber nur, wenn derselbe Text nicht schon innerhalb der
+    /// letzten `window` Takte steht: Wiederholte Angebote und Absagen eines langen Krieges
+    /// stehen einmal im Jahr in der Chronik, nicht bei jedem Mal. Meldet, ob geschrieben
+    /// wurde.
+    pub fn push_unless_recent(
+        &mut self,
+        tick: u64,
+        window: u64,
+        kind: ChronicleKind,
+        polity: Option<PolityId>,
+        text: impl Into<String>,
+    ) -> bool {
+        let text = text.into();
+        let since = tick.saturating_sub(window);
+        let recent = self
+            .entries
+            .iter()
+            .rev()
+            .take_while(|entry| entry.tick >= since)
+            .any(|entry| entry.kind == kind && entry.text == text);
+        if recent {
+            return false;
+        }
+        self.push(tick, kind, polity, None, text);
+        true
+    }
 }

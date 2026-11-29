@@ -1,7 +1,9 @@
 //! Die einzelnen Fenster und Leisten.
 
 use super::format::{decimal, percent, population};
-use super::{LeftTab, UiState, economy, finance, fleets, siege, tech};
+use super::{
+    LeftTab, UiState, analysis, diplomacy, economy, endgame, finance, fleets, siege, tech,
+};
 use crate::battle_view::campaign::{BattleMarker, WATCH, can_watch};
 use crate::endings;
 use crate::history::PriceHistory;
@@ -16,6 +18,7 @@ use sim::command::{QueuedCommand, SimCommand};
 use sim::data::{GameData, Rgb};
 use sim::diplomacy::Diplomacy;
 use sim::economy::{Economy, to_credits};
+use sim::endgame::Endgame;
 use sim::finance::Finance;
 use sim::fleet::{Battles, Fleets};
 use sim::galaxy::Galaxy;
@@ -42,6 +45,8 @@ pub struct SimRefs<'a> {
     pub research: &'a Research,
     pub diplomacy: &'a Diplomacy,
     pub sieges: &'a Sieges,
+    /// Wege der Welten, Schicksal des Spielers und der Ausgang der Partie.
+    pub endgame: &'a Endgame,
     pub history: &'a PriceHistory,
     /// Befehle, die auf den nächsten Takt warten (die Zeit steht). Nur zum Lesen: Was
     /// schon vorgemerkt ist, bietet die Oberfläche nicht an, als wäre nichts geschehen.
@@ -76,8 +81,12 @@ pub enum UiAction {
     WatchBattle(sim::ids::BattleId),
     /// Das Fenster „Belagerung“ bei der Belagerung dieser Welt öffnen.
     ShowSiege(PlanetId),
+    /// Das Fenster „Diplomatie“ bei dieser Gemeinschaft öffnen.
+    ShowDiplomacy(PolityId),
     /// Die Belagerung dieser Welt in der Orbitansicht zeigen.
     WatchSiege(PlanetId),
+    /// Die vorgemerkte Antwort auf diesen Vorschlag zurücknehmen, ehe sie gilt.
+    RetractAnswer(u32),
     Quit,
 }
 
@@ -245,8 +254,9 @@ pub fn in_game(
     egui::Panel::right("gemeinschaften")
         .resizable(true)
         .default_size(290.0)
-        .size_range(220.0..=420.0)
-        .show(root, |ui| polities_panel(ui, sim, actions));
+        // Breit genug für lange Namen neben dem Stand der Beziehung („untersteht“).
+        .size_range(220.0..=460.0)
+        .show(root, |ui| polities_panel(ui, sim, &mut state.end, actions));
 
     let ctx = root.ctx().clone();
     battle_markers(&ctx, root.available_rect_before_wrap(), markers, actions);
@@ -257,6 +267,15 @@ pub fn in_game(
     fleets::fleets_window(&ctx, area, sim, state, selection, actions);
     tech::tech_window(&ctx, area, sim, state, actions);
     siege::siege_window(&ctx, area, sim, &mut state.siege, actions);
+    // Diplomatie und Analyse sind hoch; sie enden über der Chronik, damit deren jüngste
+    // Einträge lesbar bleiben.
+    let map = root.available_rect_before_wrap();
+    let above_chronicle = egui::Rect::from_min_max(
+        area.min,
+        egui::pos2(area.right(), map.bottom().max(area.top() + 240.0)),
+    );
+    diplomacy::diplomacy_window(&ctx, above_chronicle, sim, &mut state.diplomacy, actions);
+    analysis::analysis_window(&ctx, above_chronicle, sim, &mut state.diplomacy);
     finance::exchange_window(&ctx, area, sim, state, actions);
     finance::treasury_window(&ctx, area, sim, state, actions);
     if state.menu_open {
@@ -367,6 +386,9 @@ pub fn free_label(free: usize, total: usize) -> String {
     format!("{free}/{total} frei")
 }
 
+/// Knopf der Kopfleiste für das Fenster „Warenflüsse“, kurz gehalten.
+pub const FLOWS: &str = "Flüsse";
+
 /// Beschriftung des Pausenknopfs, solange die Zeit läuft und solange sie steht.
 pub const RUNNING_LABEL: &str = "⏸ Pause";
 pub const PAUSED_LABEL: &str = "▶ PAUSIERT";
@@ -436,12 +458,14 @@ fn top_bar(
                         .color(color32(polity.color)),
                 );
                 ui.separator();
+                // Kurz gehalten, damit die Leiste bei 1600 Pixeln in einer Zeile bleibt.
                 ui.label(format!(
-                    "{} Planeten · {} · Staatskasse {}",
+                    "{} Planeten · {} · Kasse {}",
                     sim.galaxy.planets_of(player).count(),
                     population(sim.galaxy.population_of(player)),
                     decimal(to_credits(sim.economy.treasury(player)), 0)
-                ));
+                ))
+                .on_hover_text("Planeten, Bevölkerung und Staatskasse (Credits)");
                 if sim.diplomacy.is_at_war(player) {
                     ui.label(
                         RichText::new("IM KRIEG")
@@ -465,13 +489,28 @@ fn top_bar(
                 .monospace()
                 .strong(),
         );
-        match time_controls(ui, speed) {
-            Some(TimeClick::Toggle) => actions.push(UiAction::TogglePause),
-            Some(TimeClick::Level(level)) => actions.push(UiAction::SetSpeed(level)),
-            None => {}
+        if let Some(outcome) = &sim.endgame.outcome {
+            // Nach dem Ende läuft keine Zeit mehr: Statt der Zeitsteuerung steht das Ende da.
+            ui.label(
+                RichText::new(format!("ENDE · {}", outcome.ending.label()))
+                    .color(endgame::ending_color(outcome.ending))
+                    .strong(),
+            )
+            .on_hover_text(
+                "Die Partie ist entschieden, die Galaxie steht still. Die Leiste „Endspiel“ \
+                 rechts zeigt das Endbild wieder.",
+            );
+        } else {
+            match time_controls(ui, speed) {
+                Some(TimeClick::Toggle) => actions.push(UiAction::TogglePause),
+                Some(TimeClick::Level(level)) => actions.push(UiAction::SetSpeed(level)),
+                None => {}
+            }
         }
     };
     let right = |ui: &mut egui::Ui| {
+        // Etwas enger als sonst: So bleibt die Leiste bei 1600 Pixeln Breite in einer Zeile.
+        ui.spacing_mut().item_spacing.x = 6.0;
         if ui.button("Menü").on_hover_text("Esc").clicked() {
             state.menu_open = !state.menu_open;
         }
@@ -479,6 +518,13 @@ fn top_bar(
             state.help_open = !state.help_open;
         }
         ui.separator();
+        ui.toggle_value(&mut state.diplomacy.open, diplomacy_label(sim))
+            .on_hover_text(
+                "F2 · Beziehungen, Verträge, Krieg und Frieden. Die Zahl nennt offene \
+                 Vorschläge an uns.",
+            );
+        ui.toggle_value(&mut state.diplomacy.analysis_open, analysis::TITLE)
+            .on_hover_text("F3 · Was wir über die Haltung der anderen zu wissen glauben.");
         ui.toggle_value(&mut state.fleets_open, fleets::TITLE);
         ui.toggle_value(
             &mut state.siege.open,
@@ -492,7 +538,8 @@ fn top_bar(
         ui.toggle_value(&mut state.treasury_open, "Staat");
         ui.toggle_value(&mut state.exchange_open, "Börse");
         ui.toggle_value(&mut state.chains_open, "Ketten");
-        ui.toggle_value(&mut state.flows_open, "Warenflüsse");
+        ui.toggle_value(&mut state.flows_open, FLOWS)
+            .on_hover_text("Warenflüsse zwischen den Systemen");
         ui.separator();
         let free = sim
             .galaxy
@@ -882,8 +929,16 @@ pub const ENDED: &str = "beendet";
 pub const ENDED_HINT: &str = "Diese Gemeinschaft besteht nicht mehr: Ihre letzte Welt ist \
      gefallen, oder sie ist in einer anderen aufgegangen.";
 
-fn polities_panel(ui: &mut egui::Ui, sim: &SimRefs, actions: &mut Vec<UiAction>) {
+fn polities_panel(
+    ui: &mut egui::Ui,
+    sim: &SimRefs,
+    end: &mut endgame::EndUi,
+    actions: &mut Vec<UiAction>,
+) {
     ui.add_space(4.0);
+    // Ganz oben, immer sichtbar: wie nah die Galaxie einem Ende ist.
+    endgame::bar(ui, sim, end);
+    ui.separator();
     ui.label(RichText::new("Gemeinschaften").strong());
     let total: f64 = sim
         .galaxy
@@ -928,50 +983,55 @@ fn polities_panel(ui: &mut egui::Ui, sim: &SimRefs, actions: &mut Vec<UiAction>)
                 ui.label(sim.galaxy.planets_of(polity.id).count().to_string());
                 ui.label(population(people));
                 ui.label(percent((people / total.max(1.0)) as f32));
-                // Die Gemeinschaften rüsten selbst: Die Zahl zeigt, wer wie stark ist.
+                // Die Gemeinschaften rüsten selbst: Die Zahl zeigt, wer wie stark ist. Genau
+                // kennt sie nur jede Gemeinschaft selbst; von den anderen steht die Spanne,
+                // die auch das Fenster „Analyse“ nennt.
                 let (fleets, ships) = sim
                     .fleets
                     .of(polity.id)
                     .fold((0, 0), |(fleets, ships), fleet| {
                         (fleets + 1, ships + fleet.ships.len())
                     });
-                ui.label(ships.to_string()).on_hover_text(format!(
-                    "{ships} Schiffe in {fleets} {}",
-                    if fleets == 1 { "Flotte" } else { "Flotten" }
-                ));
+                let band = diplomacy::fleet_band(sim, sim.config.player, polity.id);
+                let shown = diplomacy::band_text(ships as f64, band);
+                let hover = if band == (1.0, 1.0) {
+                    format!(
+                        "{ships} Schiffe in {fleets} {}",
+                        if fleets == 1 { "Flotte" } else { "Flotten" }
+                    )
+                } else {
+                    format!(
+                        "Geschätzt: {shown} Schiffe. Genau kennt die Zahl nur {} selbst; die \
+                         Spanne wird enger mit mehr Einblick (Fenster „Analyse“).",
+                        polity.name
+                    )
+                };
+                ui.label(shown).on_hover_text(hover);
                 match sim.config.player {
                     Some(player) if player != polity.id && polity.alive => {
-                        if sim.diplomacy.at_war(player, polity.id) {
-                            if ui
-                                .small_button(RichText::new("Frieden").color(ACCENT))
-                                .on_hover_text("Der Krieg endet sofort.")
-                                .clicked()
-                            {
-                                actions.push(UiAction::Command(SimCommand::MakePeace {
-                                    target: polity.id,
-                                }));
-                            }
-                        } else if let Some(until) =
+                        let status = diplomacy::status(sim, player, polity.id);
+                        if let Some(until) =
                             sim.diplomacy
                                 .truce_until(player, polity.id, sim.clock.day())
                         {
-                            // Der Kern lehnte die Erklärung ab; die Frist nennt er selbst.
-                            // Der Knopf bleibt so schmal wie seine Spalte, die Tage stehen
-                            // unter der Liste: Eine längere Beschriftung liefe aus dem Fenster.
-                            let days = until - sim.clock.day();
-                            ui.add_enabled(false, egui::Button::new("Krieg").small())
-                                .on_disabled_hover_text(truce_text(days));
-                            truces.push((polity.id, days));
-                        } else if ui
-                            .small_button("Krieg")
-                            .on_hover_text(
-                                "Krieg erklären. Erst im Krieg wirken Blockade und Kaperfahrt.",
+                            truces.push((polity.id, until - sim.clock.day()));
+                        }
+                        let button = ui
+                            // Klein gesetzt: Die Spalte ist schmal, und die Tafel soll bei
+                            // ihrer Grundbreite alles zeigen.
+                            .small_button(
+                                RichText::new(&status.label).size(11.0).color(status.color),
                             )
-                            .clicked()
-                        {
-                            actions.push(UiAction::Command(SimCommand::DeclareWar {
-                                target: polity.id,
-                            }));
+                            .on_hover_text(format!(
+                                "{}\nEin Klick öffnet das Fenster „Diplomatie“.",
+                                status.hover
+                            ));
+                        let name = format!("{}: {}", diplomacy::TITLE, polity.name);
+                        button.widget_info(|| {
+                            egui::WidgetInfo::labeled(egui::WidgetType::Button, true, &name)
+                        });
+                        if button.clicked() {
+                            actions.push(UiAction::ShowDiplomacy(polity.id));
                         }
                     }
                     _ if !polity.alive => {
@@ -990,6 +1050,23 @@ fn polities_panel(ui: &mut egui::Ui, sim: &SimRefs, actions: &mut Vec<UiAction>)
     }
     for (polity, days) in truces {
         ui.label(detail(truce_line(&sim.polities.get(polity).name, days)).color(MUTED));
+    }
+}
+
+/// Beschriftung des Knopfs „Diplomatie“ in der Kopfleiste, mit der Zahl offener
+/// Vorschläge an die eigene Gemeinschaft.
+pub fn diplomacy_label(sim: &SimRefs) -> String {
+    let waiting = sim.config.player.map_or(0, |player| {
+        sim.diplomacy
+            .proposals
+            .iter()
+            .filter(|proposal| proposal.to == player)
+            .count()
+    });
+    if waiting == 0 {
+        diplomacy::TITLE.to_string()
+    } else {
+        format!("{} ({waiting})", diplomacy::TITLE)
     }
 }
 
@@ -1046,7 +1123,7 @@ fn pause_menu(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<UiActi
 }
 
 /// Tasten der Galaxiekarte.
-const MAP_KEYS: [(&str, &str); 9] = [
+const MAP_KEYS: [(&str, &str); 11] = [
     ("Linksklick", "System wählen"),
     ("Rechte/mittlere Maustaste ziehen", "Karte verschieben"),
     ("W A S D / Pfeile", "Karte verschieben"),
@@ -1054,6 +1131,8 @@ const MAP_KEYS: [(&str, &str); 9] = [
     ("Leertaste", "Pause"),
     ("1 – 6", "Geschwindigkeit ½× bis 25×"),
     ("+ / −", "schneller / langsamer"),
+    ("F2", "Diplomatie"),
+    ("F3", "Analyse"),
     ("F5 / F9", "Schnellspeichern / Schnellladen"),
     ("Esc", "Menü"),
 ];
@@ -1203,6 +1282,7 @@ mod tests {
                 battles: &self.state.battles,
                 pending: &[],
                 sieges: &self.state.sieges,
+                endgame: &self.state.endgame,
                 research: &self.state.research,
                 diplomacy: &self.state.diplomacy,
                 history,

@@ -28,7 +28,9 @@ fn data() -> &'static GameData {
 // ohne die Heimkehr nach dem Feldzug sind es über 130 Tanktage, ohne das Ausschiffen im
 // Krieg Tausende Truppentage.
 const DRY_LONGEST: u32 = 60;
-const DRY_DAYS: u32 = 100;
+// Seit die KI nach der Gründerzeit eigene Kriege führt, kommen in diesem Lauf einige
+// Tanktage hinzu (gemessen 102 bis 136).
+const DRY_DAYS: u32 = 150;
 const IDLE_TROOP_DAYS: u32 = 30;
 
 fn sieges(sim: &Headless) -> &Sieges {

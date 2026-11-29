@@ -207,6 +207,14 @@ pub fn plan_month(
         let mode = ai.mode(id);
         let at_war = sit.diplomacy.is_at_war(id);
         let mut hand = Hand::new(queue, id);
+        // Ein Plan zum Zuschlagen hebt die Rüstung schon vor dem Krieg.
+        let mobilizing = ai.minds.mobilizing(id);
+        // Nach der Gründerzeit rüstet jede nach ihrer Haltung.
+        let arming = if super::diplomat::strategy_open(data, sit.day) {
+            ai.minds.arming_factor(data, id)
+        } else {
+            1.0
+        };
         let plan = ai.plan_mut(id);
 
         // Ist wieder Sold ausgeblieben? Der Rückstand folgt dem ausgebliebenen Anteil
@@ -339,9 +347,15 @@ pub fn plan_month(
         let excess = threat.map_or(0.0, |(_, value)| {
             (value / afloat.max(military.starting_fleet_value) - 1.0).clamp(0.0, 2.0)
         });
-        let war = if at_war { levers.war_factor } else { 1.0 };
-        let share =
-            (levers.peace_share * (1.0 + levers.threat_gain * excess) * war).min(levers.max_share);
+        let war = if at_war {
+            levers.war_factor
+        } else if mobilizing {
+            data.diplomacy.levers.mobilize_factor
+        } else {
+            1.0
+        };
+        let share = (levers.peace_share * arming * (1.0 + levers.threat_gain * excess) * war)
+            .min(levers.max_share);
         // Im Frieden urteilt die Rüstung erst über ein ganzes Jahr: Die ersten Monate
         // einer jungen Gemeinschaft sagen wenig darüber, was sie auf Dauer trägt.
         let months_needed = if at_war {
@@ -548,6 +562,9 @@ struct Theatre {
     bases: Vec<bool>,
     /// Je System: Dort hat sie eine Werft.
     yards: Vec<bool>,
+    /// Je System: Ihre Flotten dürfen es betreten (geschlossene Grenzen,
+    /// `Diplomacy::access_map`). Wege plant sie nur durch solche Systeme.
+    open: Vec<bool>,
 }
 
 impl Theatre {
@@ -587,6 +604,7 @@ impl Theatre {
             station,
             bases,
             yards,
+            open: sit.diplomacy.access_map(sit.galaxy, sit.data, polity),
         }
     }
 }
@@ -708,7 +726,9 @@ fn lead_in_peace(
             if fleet.route.is_empty() && theatre.yards[at] {
                 fleet.system
             } else {
-                let (distance, _) = sit.galaxy.distances_from(fleet.system, |_| true);
+                let (distance, _) = sit
+                    .galaxy
+                    .distances_from(fleet.system, |system| theatre.open[system.index()]);
                 nearest(&distance, |index| theatre.yards[index]).unwrap_or(theatre.home)
             }
         } else {
@@ -851,7 +871,9 @@ fn lead_at_war(
     for base in (0..theatre.bases.len()).filter(|index| theatre.bases[*index] && clear(*index)) {
         let (from_base, _) = sit
             .galaxy
-            .distances_from(SystemId::from_index(base), |_| true);
+            .distances_from(SystemId::from_index(base), |system| {
+                theatre.open[system.index()]
+            });
         for (slot, length) in staging.iter_mut().zip(from_base) {
             if length.is_finite() && slot.is_none_or(|(_, best)| length < best) {
                 *slot = Some((SystemId::from_index(base), length));
@@ -937,14 +959,18 @@ fn lead_at_war(
         let supplies = ammo.min(fuel);
         let value = fleet.build_value(data);
         let state = condition(data, fleet);
-        let (distance, _) = sit.galaxy.distances_from(at, |_| true);
+        let (distance, _) = sit
+            .galaxy
+            .distances_from(at, |system| theatre.open[system.index()]);
         // Führt der Weg dorthin an keinem Gegner vorbei? Marschiert wird immer auf dem
         // kürzesten Weg.
         let way_clear = |index: usize| {
             index == at.index()
                 || sit
                     .galaxy
-                    .shortest_path(at, SystemId::from_index(index), |_| true)
+                    .shortest_path(at, SystemId::from_index(index), |system| {
+                        theatre.open[system.index()]
+                    })
                     .is_some_and(|path| path.iter().skip(1).all(|step| clear(step.index())))
         };
         let safe_base = |prefer_yard: bool| {
@@ -998,7 +1024,9 @@ fn lead_at_war(
             // ihm vorbeizieht, dem tritt er in den Weg.
             let way_quiet = |index: usize| {
                 sit.galaxy
-                    .shortest_path(at, SystemId::from_index(index), |_| true)
+                    .shortest_path(at, SystemId::from_index(index), |system| {
+                        theatre.open[system.index()]
+                    })
                     .is_some_and(|path| path.iter().skip(1).all(|step| quiet(step.index())))
             };
             // ... und den der Tank noch erreicht.

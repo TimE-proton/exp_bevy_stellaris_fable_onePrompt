@@ -80,6 +80,7 @@ impl Scene {
             research: &self.state.research,
             diplomacy: &self.state.diplomacy,
             sieges: &self.state.sieges,
+            endgame: &self.state.endgame,
             history: &self.history,
             pending: &self.pending,
         }

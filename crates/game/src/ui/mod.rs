@@ -1,8 +1,11 @@
 //! Oberfläche (egui). Die Fenster sind reine Funktionen über dem Simulationszustand:
 //! Sie lesen, zeichnen und geben Aktionen zurück. Erst das System unten wendet sie an.
 
+pub(crate) mod analysis;
 pub(crate) mod budget;
+pub(crate) mod diplomacy;
 mod economy;
+pub(crate) mod endgame;
 mod finance;
 pub(crate) mod fleets;
 pub(crate) mod format;
@@ -32,7 +35,7 @@ use bevy_egui::input::egui_wants_any_keyboard_input;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 use sim::chronicle::Chronicle;
 use sim::clock::SimClock;
-use sim::command::{CommandQueue, CommandSource};
+use sim::command::{CommandQueue, CommandSource, SimCommand};
 use sim::diplomacy::Diplomacy;
 use sim::economy::Economy;
 use sim::endgame::{Endgame, PlayerFate};
@@ -115,6 +118,10 @@ pub struct UiState {
     pub bond_amount: f32,
     /// Fenster „Belagerung“ und die Tafeln der Verteidigung.
     pub siege: siege::SiegeUi,
+    /// Fenster „Diplomatie“ und „Analyse“ mit Wahl und Entwürfen.
+    pub diplomacy: diplomacy::DiplomacyUi,
+    /// Endbild der Partie.
+    pub end: endgame::EndUi,
     /// Was aus der Gemeinschaft des Spielers geworden ist; die Kopfleiste nennt es, wenn
     /// er nur noch zusieht.
     pub player_fate: PlayerFate,
@@ -138,6 +145,8 @@ impl UiState {
         self.yard_chosen = fresh.yard_chosen;
         self.design_chosen = fresh.design_chosen;
         self.siege.forget_game();
+        self.diplomacy.forget_game();
+        self.end.forget_game();
     }
 }
 
@@ -171,6 +180,8 @@ impl Default for UiState {
             reserve_target: 0.0,
             bond_amount: 20_000.0,
             siege: siege::SiegeUi::default(),
+            diplomacy: diplomacy::DiplomacyUi::default(),
+            end: endgame::EndUi::default(),
             player_fate: PlayerFate::default(),
         }
     }
@@ -196,6 +207,7 @@ pub struct SimParams<'w> {
     research: Res<'w, Research>,
     diplomacy: Res<'w, Diplomacy>,
     sieges: Res<'w, Sieges>,
+    endgame: Res<'w, Endgame>,
 }
 
 /// Was nur das Hauptmenü und die Schlachtansicht brauchen.
@@ -209,7 +221,6 @@ pub struct PracticeParams<'w> {
     watch_siege: MessageWriter<'w, WatchSiege>,
     siege_markers: Res<'w, SiegeMarkers>,
     endings: ResMut<'w, Endings>,
-    endgame: Option<Res<'w, Endgame>>,
     /// Die Belagerung, die die Orbitansicht gerade zeigt.
     watched_siege: Option<Res<'w, WatchedSiege>>,
 }
@@ -247,6 +258,12 @@ fn hotkeys(
     if keys.just_pressed(KeyCode::F1) {
         ui_state.help_open = !ui_state.help_open;
     }
+    if keys.just_pressed(KeyCode::F2) {
+        ui_state.diplomacy.open = !ui_state.diplomacy.open;
+    }
+    if keys.just_pressed(KeyCode::F3) {
+        ui_state.diplomacy.analysis_open = !ui_state.diplomacy.analysis_open;
+    }
     if keys.just_pressed(KeyCode::F5) {
         session.write(SessionRequest::Save(quicksave_path()));
     }
@@ -281,10 +298,21 @@ fn draw_ui(
     }
     let mut root = UiCover::root(ctx, "wurzel");
     let mut actions = Vec::new();
-    ui_state.player_fate = practice
-        .endgame
+    ui_state.player_fate = sim
         .as_ref()
-        .map_or(PlayerFate::Active, |endgame| endgame.player);
+        .map_or(PlayerFate::Active, |sim| sim.endgame.player);
+    if let Some(sim) = &sim
+        && ui_state.end.notice(sim.endgame.outcome.as_ref())
+    {
+        // Die Simulation steht ohnehin still; auch die Zeitsteuerung soll es sagen.
+        speed.paused = true;
+        ui_state.menu_open = false;
+    }
+    if sim.as_ref().is_some_and(|sim| sim.endgame.ended()) {
+        // Nach dem Ausgang ist nichts mehr eine Neuigkeit: Das Endbild sagt, was aus allen
+        // und aus der eigenen Gemeinschaft wurde; die Chronik bewahrt den Rest.
+        practice.endings.messages.clear();
+    }
     let refs = sim.as_ref().map(|sim| SimRefs {
         data: &data,
         galaxy: &sim.galaxy,
@@ -300,9 +328,19 @@ fn draw_ui(
         research: &sim.research,
         diplomacy: &sim.diplomacy,
         sieges: &sim.sieges,
+        endgame: &sim.endgame,
         history: &history,
         pending: queue.as_deref().map_or(&[], |queue| &queue.pending),
     });
+    if let Some(refs) = &refs
+        && app_state.get() == &AppState::InGame
+        && let Some(text) = ui_state.diplomacy.alerts.check(refs)
+    {
+        // Ein Vorschlag an uns verfällt, ein Krieg gegen uns beginnt: Das soll auch bei
+        // hoher Geschwindigkeit nicht ungesehen vergehen.
+        speed.paused = true;
+        notice.info(text);
+    }
     ui_state.siege.in_orbit = false;
     match (app_state.get(), &refs) {
         (AppState::InGame, _) if practice.battle_view.0 => {
@@ -334,6 +372,10 @@ fn draw_ui(
                 }
             }
             endings::window(root.ctx(), &mut practice.endings);
+            if let Some(refs) = &refs {
+                let led = practice.endings.led();
+                endgame::end_screen(root.ctx(), refs, &mut ui_state.end, led, &mut actions);
+            }
         }
         (AppState::InGame | AppState::GameOver, Some(refs)) => {
             if let Some(text) = ui_state.siege.follow_embark(refs) {
@@ -356,6 +398,8 @@ fn draw_ui(
                 &mut actions,
             );
             endings::window(root.ctx(), &mut practice.endings);
+            let led = practice.endings.led();
+            endgame::end_screen(root.ctx(), refs, &mut ui_state.end, led, &mut actions);
         }
         (AppState::MainMenu, _) => {
             // Der Aufstellungsdialog der Gefechtsübung tritt an die Stelle des Menüs.
@@ -402,6 +446,11 @@ fn draw_ui(
                 ui_state.exchange_open = true;
                 ui_state.exchange_all = true;
             }
+            UiAction::Command(_) if sim.as_ref().is_some_and(|sim| sim.endgame.ended()) => {
+                // Nach dem Ende rechnet der Kern nicht mehr: Ein Befehl bliebe für immer
+                // vorgemerkt.
+                notice.error(endgame::ENDED_COMMANDS);
+            }
             UiAction::Command(command) => {
                 if let (Some(queue), Some(sim)) = (queue.as_mut(), sim.as_ref())
                     && let Some(player) = sim.config.player
@@ -414,7 +463,20 @@ fn draw_ui(
                     }
                 }
             }
+            UiAction::RetractAnswer(id) => {
+                if let (Some(queue), Some(player)) = (
+                    queue.as_mut(),
+                    sim.as_ref().and_then(|sim| sim.config.player),
+                ) {
+                    queue.pending.retain(|queued| {
+                        !(queued.polity == player
+                            && matches!(queued.command,
+                                SimCommand::AnswerProposal { proposal, .. } if proposal == id))
+                    });
+                }
+            }
             UiAction::ShowSiege(planet) => ui_state.siege.show(planet),
+            UiAction::ShowDiplomacy(polity) => ui_state.diplomacy.show(polity),
             UiAction::WatchSiege(planet) => {
                 practice.watch_siege.write(WatchSiege(planet));
             }
