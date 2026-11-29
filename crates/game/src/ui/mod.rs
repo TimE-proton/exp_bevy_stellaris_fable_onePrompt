@@ -10,6 +10,7 @@ mod finance;
 pub(crate) mod fleets;
 pub(crate) mod format;
 pub(crate) mod panels;
+pub(crate) mod saves;
 pub(crate) mod siege;
 pub(crate) mod tech;
 #[cfg(test)]
@@ -25,12 +26,14 @@ use crate::endings::{self, Endings};
 use crate::history::PriceHistory;
 use crate::map::{FocusSystem, Selection};
 use crate::pointer::UiCover;
-use crate::session::{Notice, SessionRequest, quicksave_path};
+use crate::saves::{SaveDir, SaveTracker};
+use crate::session::{Notice, SessionRequest};
 use crate::siege_markers::SiegeMarkers;
 use crate::state::AppState;
 use crate::time_control::SimSpeed;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use bevy_egui::egui;
 use bevy_egui::input::egui_wants_any_keyboard_input;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 use sim::chronicle::Chronicle;
@@ -125,6 +128,8 @@ pub struct UiState {
     /// Was aus der Gemeinschaft des Spielers geworden ist; die Kopfleiste nennt es, wenn
     /// er nur noch zusieht.
     pub player_fate: PlayerFate,
+    /// Fenster „Speichern“ und „Laden“.
+    pub saves: saves::SavesUi,
 }
 
 impl UiState {
@@ -147,6 +152,7 @@ impl UiState {
         self.siege.forget_game();
         self.diplomacy.forget_game();
         self.end.forget_game();
+        self.saves.forget_game();
     }
 }
 
@@ -183,6 +189,7 @@ impl Default for UiState {
             diplomacy: diplomacy::DiplomacyUi::default(),
             end: endgame::EndUi::default(),
             player_fate: PlayerFate::default(),
+            saves: saves::SavesUi::default(),
         }
     }
 }
@@ -223,6 +230,8 @@ pub struct PracticeParams<'w> {
     endings: ResMut<'w, Endings>,
     /// Die Belagerung, die die Orbitansicht gerade zeigt.
     watched_siege: Option<Res<'w, WatchedSiege>>,
+    save_dir: Res<'w, SaveDir>,
+    save_tracker: Res<'w, SaveTracker>,
 }
 
 pub struct UiPlugin;
@@ -249,6 +258,7 @@ fn forget_game(mut ui_state: ResMut<UiState>) {
 
 fn hotkeys(
     keys: Res<ButtonInput<KeyCode>>,
+    dir: Res<SaveDir>,
     mut ui_state: ResMut<UiState>,
     mut session: MessageWriter<SessionRequest>,
 ) {
@@ -265,10 +275,24 @@ fn hotkeys(
         ui_state.diplomacy.analysis_open = !ui_state.diplomacy.analysis_open;
     }
     if keys.just_pressed(KeyCode::F5) {
-        session.write(SessionRequest::Save(quicksave_path()));
+        session.write(SessionRequest::Save(dir.quick()));
     }
     if keys.just_pressed(KeyCode::F9) {
-        session.write(SessionRequest::Load(quicksave_path()));
+        session.write(SessionRequest::Load(dir.quick()));
+    }
+    if keys.just_pressed(KeyCode::F6) {
+        if ui_state.saves.save_open {
+            ui_state.saves.save_open = false;
+        } else {
+            ui_state.saves.open_save();
+        }
+    }
+    if keys.just_pressed(KeyCode::F8) {
+        if ui_state.saves.load_open {
+            ui_state.saves.load_open = false;
+        } else {
+            ui_state.saves.open_load();
+        }
     }
 }
 
@@ -297,6 +321,16 @@ fn draw_ui(
         *styled = true;
     }
     let mut root = UiCover::root(ctx, "wurzel");
+    {
+        let in_menu = app_state.get() == &AppState::MainMenu;
+        let UiState { saves, .. } = &mut *ui_state;
+        saves.refresh(&practice.save_dir, &practice.save_tracker, in_menu);
+        if !matches!(app_state.get(), AppState::InGame | AppState::MainMenu) {
+            // In der Gefechtsübung gibt es nichts zu speichern oder zu laden.
+            saves.save_open = false;
+            saves.load_open = false;
+        }
+    }
     let mut actions = Vec::new();
     ui_state.player_fate = sim
         .as_ref()
@@ -403,13 +437,8 @@ fn draw_ui(
         }
         (AppState::MainMenu, _) => {
             // Der Aufstellungsdialog der Gefechtsübung tritt an die Stelle des Menüs.
-            if !ui_state.practice_open {
-                panels::main_menu(
-                    &mut root,
-                    &mut ui_state,
-                    quicksave_path().is_file(),
-                    &mut actions,
-                );
+            if !ui_state.practice_open && !ui_state.saves.load_open {
+                panels::main_menu(&mut root, &mut ui_state, &mut actions);
             }
             if let Some(config) = crate::battle_view::practice::setup_dialog(
                 root.ctx(),
@@ -422,6 +451,24 @@ fn draw_ui(
         }
         _ => {}
     }
+    // Speichern und Laden, über allem anderen der Ansicht und unter der Kopfleiste.
+    let saving = app_state.get() == &AppState::InGame;
+    let free = root.available_rect_before_wrap();
+    let screen = root.ctx().content_rect();
+    let area = egui::Rect::from_min_max(egui::pos2(screen.left(), free.top()), screen.max);
+    let scope = saves::SaveScope {
+        dir: &practice.save_dir,
+        tracker: &practice.save_tracker,
+        tick: refs
+            .as_ref()
+            .filter(|_| saving)
+            .map(|refs| refs.clock.tick),
+        suggestion: refs
+            .as_ref()
+            .map(|refs| saves::suggestion(refs))
+            .unwrap_or_default(),
+    };
+    saves::windows(root.ctx(), area, &mut ui_state.saves, &scope, &mut actions);
     panels::notice(&mut root, &notice);
     // Was die Leisten und Tafeln belegen, gehört nicht der Karte.
     cover.record(&root);

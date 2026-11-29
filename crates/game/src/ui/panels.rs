@@ -8,7 +8,8 @@ use crate::battle_view::campaign::{BattleMarker, WATCH, can_watch};
 use crate::endings;
 use crate::history::PriceHistory;
 use crate::map::Selection;
-use crate::session::{Notice, SessionRequest, quicksave_path};
+use crate::saves::SaveDir;
+use crate::session::{Notice, SessionRequest};
 use crate::siege_markers::SiegeMarker;
 use crate::time_control::{SPEED_LABELS, SimSpeed};
 use bevy_egui::egui::{self, Align, Align2, Color32, Layout, RichText};
@@ -154,12 +155,14 @@ pub fn color32(color: Rgb) -> Color32 {
     Color32::from_rgb(byte(color.0), byte(color.1), byte(color.2))
 }
 
-pub fn main_menu(
-    root: &mut egui::Ui,
-    state: &mut UiState,
-    has_quicksave: bool,
-    actions: &mut Vec<UiAction>,
-) {
+/// Knöpfe des Hauptmenüs und des Menüs der Partie, die Tests und README nennen.
+pub const CONTINUE: &str = "Weiterspielen";
+pub const LOAD_MENU: &str = "Laden …";
+pub const SAVE_MENU: &str = "Speichern …";
+pub const QUICKSAVE: &str = "Schnellspeichern (F5)";
+pub const QUICKLOAD: &str = "Schnellladen (F9)";
+
+pub fn main_menu(root: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<UiAction>) {
     egui::Window::new("hauptmenue")
         .title_bar(false)
         .resizable(false)
@@ -195,12 +198,34 @@ pub fn main_menu(
                 {
                     actions.push(UiAction::Session(SessionRequest::NewGame { seed }));
                 }
+                let newest = state.saves.newest_loadable().map(|entry| {
+                    (
+                        entry.path.clone(),
+                        format!(
+                            "Lädt den jüngsten Spielstand: „{}“\n{}",
+                            entry.title(),
+                            super::saves::entry_line(entry)
+                        ),
+                    )
+                });
+                let button = ui
+                    .add_enabled(newest.is_some(), egui::Button::new(CONTINUE))
+                    .on_disabled_hover_text("Noch kein Spielstand vorhanden.");
+                if let Some((path, hover)) = newest
+                    && button.on_hover_text(hover).clicked()
+                {
+                    actions.push(UiAction::Session(SessionRequest::Load(path)));
+                }
                 if ui
-                    .add_enabled(has_quicksave, egui::Button::new("Letzten Spielstand laden"))
+                    .add_enabled(
+                        !state.saves.entries().is_empty(),
+                        egui::Button::new(LOAD_MENU),
+                    )
+                    .on_hover_text("Alle Spielstände, der jüngste zuerst.")
                     .on_disabled_hover_text("Noch kein Spielstand vorhanden.")
                     .clicked()
                 {
-                    actions.push(UiAction::Session(SessionRequest::Load(quicksave_path())));
+                    state.saves.open_load();
                 }
                 if ui
                     .button("Gefechtsübung")
@@ -282,7 +307,7 @@ pub fn in_game(
         pause_menu(root.ctx(), state, actions);
     }
     if state.help_open {
-        help_window(root.ctx(), &mut state.help_open, false);
+        help_window(root.ctx(), &mut state.help_open, HelpTopic::Map);
     }
 }
 
@@ -1093,6 +1118,7 @@ pub fn truce_line(name: &str, days: u64) -> String {
 }
 
 fn pause_menu(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<UiAction>) {
+    let dir = SaveDir(state.saves.dir.clone());
     egui::Window::new("Menü")
         .collapsible(false)
         .resizable(false)
@@ -1103,14 +1129,32 @@ fn pause_menu(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<UiActi
                 if ui.button("Weiter").clicked() {
                     state.menu_open = false;
                 }
-                if ui.button("Speichern (F5)").clicked() {
-                    actions.push(UiAction::Session(SessionRequest::Save(quicksave_path())));
-                }
                 if ui
-                    .add_enabled(quicksave_path().is_file(), egui::Button::new("Laden (F9)"))
+                    .button(SAVE_MENU)
+                    .on_hover_text("Unter einem eigenen Namen speichern (F6).")
                     .clicked()
                 {
-                    actions.push(UiAction::Session(SessionRequest::Load(quicksave_path())));
+                    state.menu_open = false;
+                    state.saves.open_save();
+                }
+                if ui
+                    .add_enabled(!state.saves.entries().is_empty(), egui::Button::new(LOAD_MENU))
+                    .on_hover_text("Einen Spielstand aus der Liste laden (F8).")
+                    .on_disabled_hover_text("Noch kein Spielstand vorhanden.")
+                    .clicked()
+                {
+                    state.menu_open = false;
+                    state.saves.open_load();
+                }
+                if ui.button(QUICKSAVE).clicked() {
+                    actions.push(UiAction::Session(SessionRequest::Save(dir.quick())));
+                }
+                if ui
+                    .add_enabled(state.saves.has_quicksave(), egui::Button::new(QUICKLOAD))
+                    .on_disabled_hover_text("Noch kein Schnellspeicher (F5).")
+                    .clicked()
+                {
+                    actions.push(UiAction::Session(SessionRequest::Load(dir.quick())));
                 }
                 if ui.button("Zum Hauptmenü").clicked() {
                     actions.push(UiAction::Session(SessionRequest::QuitToMenu));
@@ -1123,7 +1167,7 @@ fn pause_menu(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<UiActi
 }
 
 /// Tasten der Galaxiekarte.
-const MAP_KEYS: [(&str, &str); 11] = [
+pub const MAP_KEYS: [(&str, &str); 12] = [
     ("Linksklick", "System wählen"),
     ("Rechte/mittlere Maustaste ziehen", "Karte verschieben"),
     ("W A S D / Pfeile", "Karte verschieben"),
@@ -1134,6 +1178,7 @@ const MAP_KEYS: [(&str, &str); 11] = [
     ("F2", "Diplomatie"),
     ("F3", "Analyse"),
     ("F5 / F9", "Schnellspeichern / Schnellladen"),
+    ("F6 / F8", "Fenster „Speichern“ / „Laden“"),
     ("Esc", "Menü"),
 ];
 
@@ -1172,37 +1217,181 @@ pub const BATTLE_KEYS: [(&str, &str); 16] = [
     ("Esc", "Gefechtsübung verlassen (in der Partie: Menü)"),
 ];
 
-/// Hilfefenster. In der Schlachtansicht (`battle`) zeigt es deren Bedienung.
-pub fn help_window(ctx: &egui::Context, open: &mut bool, battle: bool) {
-    let keys: &[(&str, &str)] = if battle { &BATTLE_KEYS } else { &MAP_KEYS };
+/// Tasten der Orbitansicht.
+pub const ORBIT_KEYS: [(&str, &str); 10] = [
+    ("W A S D", "Kamera vor, zurück, seitwärts"),
+    ("E / Q", "Kamera steigen / sinken"),
+    ("Rechte Maustaste halten", "Umsehen"),
+    (
+        "M",
+        "Umsehen ein- und ausschalten, ohne die Maustaste zu halten",
+    ),
+    ("Umschalt links", "schneller fliegen"),
+    ("Mausrad", "Fluggeschwindigkeit ändern"),
+    ("U", "Übersicht: Welt und Flotte im Blick"),
+    (
+        "Leertaste, 1 – 6, + / −",
+        "Pause und Geschwindigkeit wie in der Partie",
+    ),
+    ("F5 / F9", "Schnellspeichern / Schnellladen"),
+    ("Esc", "Menü"),
+];
+
+/// Die fünf Phasen einer Belagerung, wie die Hilfe der Orbitansicht sie erklärt.
+pub const SIEGE_PHASES: [(&str, &str); 5] = [
+    (
+        "1 Anmarsch",
+        "Orbitalstationen halten den Orbit und das System offen; die Flotte muss sie erst \
+         niederkämpfen.",
+    ),
+    (
+        "2 Einschließung",
+        "Der Belagerer hält den Orbit. Die Garnison zehrt von ihren Vorräten.",
+    ),
+    (
+        "3 Beschuss",
+        "Feuer aus dem Orbit auf Schild, Geschütze und Bunker, gezielt oder flächig; \
+         schnell, aber es kostet Beute und Zusammenhalt.",
+    ),
+    (
+        "4 Bodenkrieg",
+        "Gelandete Truppen kämpfen Zone um Zone; die Kappen am Boden zeigen, wer welche \
+         Zone hält.",
+    ),
+    (
+        "5 Untergrund",
+        "Die Oberfläche ist verloren, Reguläre halten die Bunker. Feuer aus dem Orbit \
+         erreicht sie nicht mehr.",
+    ),
+];
+
+/// Wofür das Hilfefenster gerade gilt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HelpTopic {
+    /// Galaxiekarte der Partie.
+    Map,
+    /// Schlachtansicht und Gefechtsübung.
+    Battle,
+    /// Orbitansicht einer Belagerung.
+    Orbit,
+}
+
+/// Breite des Hilfefensters; die Zeilen brechen darin um.
+const HELP_WIDTH: f32 = 560.0;
+
+fn help_line(ui: &mut egui::Ui, text: &str) {
+    ui.add(egui::Label::new(text).wrap());
+}
+
+/// Hilfefenster mit der Bedienung der Ansicht, in der es geöffnet wird. Es bleibt im
+/// Bild und rollt, wenn der Platz nicht reicht.
+pub fn help_window(ctx: &egui::Context, open: &mut bool, topic: HelpTopic) {
+    let keys: &[(&str, &str)] = match topic {
+        HelpTopic::Map => &MAP_KEYS,
+        HelpTopic::Battle => &BATTLE_KEYS,
+        HelpTopic::Orbit => &ORBIT_KEYS,
+    };
+    let area = ctx.content_rect().shrink(4.0);
     egui::Window::new("Hilfe")
         .open(open)
         .resizable(false)
+        .collapsible(false)
+        .constrain_to(area)
+        .default_width(HELP_WIDTH.min(area.width() - 24.0))
+        .max_height(window_room(area))
+        .vscroll(true)
         .show(ctx, |ui| {
+            ui.set_width(HELP_WIDTH.min(area.width() - 40.0));
+            if topic == HelpTopic::Orbit {
+                ui.label(RichText::new("Orbitansicht").color(ACCENT).strong());
+            }
             egui::Grid::new("hilfe")
                 .num_columns(2)
                 .striped(true)
                 .show(ui, |ui| {
                     for (keys, what) in keys {
                         ui.label(RichText::new(*keys).strong());
-                        ui.label(*what);
+                        ui.add(egui::Label::new(*what).wrap());
                         ui.end_row();
                     }
                 });
             ui.add_space(6.0);
-            if battle {
-                ui.label("Kleine Markierungen stehen für Schiffe, die aus der Ferne kaum zu sehen sind:");
-                ui.label("Dreieck = Jäger und Korvette, Raute = Fregatte, Pfeil = Kreuzer,");
-                ui.label("Sechseck = Schlachtschiff, Rechteck = Träger. Hohl = auf dem Rückzug, grau = treibt,");
-                ui.label("Kreuz = Wrack.");
-                ui.label("Ein Klick auf ein Schiff zeigt Rumpf, Schild, Panzerung und jedes Modul.");
-            } else {
-                ui.label("Gelbe Routen sind Brücken zwischen Clustern, Rauten markieren Engpässe.");
-                ui.label("Ringe um ein System: gelb = unruhige Welt, orange = autonom, rot doppelt = blockiert.");
-                ui.label("Dreiecke sind Flotten. Roter Ring = im Gefecht, gelber Bogen = sammelt sich nach einem Abzug.");
-                ui.label("Ring aus fünf Abschnitten um ein System = Belagerung; so viele leuchten wie die Phase,");
-                ui.label("grau gestrichelt = sie ruht. Der Knopf am System öffnet das Fenster „Belagerung“.");
-                ui.label("Reiter „Besitz“ zeigt, warum eine Welt zum Reich hält oder nicht.");
+            match topic {
+                HelpTopic::Battle => {
+                    help_line(
+                        ui,
+                        "Kleine Markierungen stehen für Schiffe, die aus der Ferne kaum zu \
+                         sehen sind: Dreieck = Jäger und Korvette, Raute = Fregatte, Pfeil = \
+                         Kreuzer, Sechseck = Schlachtschiff, Rechteck = Träger. Hohl = auf dem \
+                         Rückzug, grau = treibt, Kreuz = Wrack.",
+                    );
+                    help_line(
+                        ui,
+                        "Ein Klick auf ein Schiff zeigt Rumpf, Schild, Panzerung und jedes Modul.",
+                    );
+                }
+                HelpTopic::Orbit => {
+                    ui.label(RichText::new("Die fünf Phasen der Belagerung").color(ACCENT));
+                    egui::Grid::new("hilfe_phasen")
+                        .num_columns(2)
+                        .striped(true)
+                        .show(ui, |ui| {
+                            for (phase, what) in SIEGE_PHASES {
+                                ui.label(RichText::new(phase).strong());
+                                ui.add(egui::Label::new(what).wrap());
+                                ui.end_row();
+                            }
+                        });
+                    ui.add_space(6.0);
+                    help_line(
+                        ui,
+                        "Gezeigt wird die Belagerung der Simulation, Tag für Tag mit der Uhr \
+                         der Partie. Hält der Belagerer den Orbit nicht, ruht sie: Niemand \
+                         zehrt dann an Vorräten oder Garnison.",
+                    );
+                    help_line(
+                        ui,
+                        "Wer belagert oder belagert wird, gibt seine Befehle im kleinen \
+                         Fenster „Befehle“ unten rechts: Feuerstufe, Sturm, Landen, \
+                         Belagerung aufheben oder die Befehle der Garnison.",
+                    );
+                    help_line(
+                        ui,
+                        "„Zur Karte“ verlässt die Ansicht, „Belagerungsfenster“ öffnet auf \
+                         der Karte das Fenster „Belagerung“ bei dieser Welt.",
+                    );
+                }
+                HelpTopic::Map => {
+                    help_line(
+                        ui,
+                        "Gelbe Routen sind Brücken zwischen Clustern, Rauten markieren Engpässe.",
+                    );
+                    help_line(
+                        ui,
+                        "Ringe um ein System: gelb = unruhige Welt, orange = autonom, rot \
+                         doppelt = blockiert.",
+                    );
+                    help_line(
+                        ui,
+                        "Dreiecke sind Flotten. Roter Ring = im Gefecht, gelber Bogen = \
+                         sammelt sich nach einem Abzug.",
+                    );
+                    help_line(
+                        ui,
+                        "Ring aus fünf Abschnitten um ein System = Belagerung; so viele \
+                         leuchten wie die Phase, grau gestrichelt = sie ruht. Der Knopf am \
+                         System öffnet das Fenster „Belagerung“.",
+                    );
+                    help_line(
+                        ui,
+                        "Reiter „Besitz“ zeigt, warum eine Welt zum Reich hält oder nicht.",
+                    );
+                    help_line(
+                        ui,
+                        "Gespeichert wird im Menü (Esc) unter eigenem Namen, mit F5 in den \
+                         Schnellspeicher und einmal im Spieljahr von selbst.",
+                    );
+                }
             }
         });
 }

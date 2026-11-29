@@ -1,25 +1,32 @@
 //! Partie starten, speichern, laden, beenden.
 
 use crate::args::Args;
+use crate::saves::{SaveEntry, SaveKind, SaveTracker};
 use crate::state::AppState;
 use crate::time_control::SimSpeed;
 use bevy::ecs::message::Messages;
 use bevy::prelude::*;
 use sim::command::{CommandLog, CommandOutcome, CommandSource};
 use sim::ids::PolityId;
-use sim::state::{SAVE_FORMAT, SaveError, SaveGame, SimConfig, SimState};
+use sim::state::{SAVE_FORMAT, SaveError, SaveGame, SaveMeta, SimConfig, SimState};
 use std::path::{Path, PathBuf};
-
-/// Standardpfad für Schnellspeichern und -laden.
-pub fn quicksave_path() -> PathBuf {
-    PathBuf::from("saves/schnell.ron")
-}
 
 #[derive(Message, Clone, Debug)]
 pub enum SessionRequest {
-    NewGame { seed: u64 },
+    NewGame {
+        seed: u64,
+    },
+    /// Speichert unter dem Namen, der zur Art des Stands gehört (Schnellspeicher,
+    /// Automatisch, sonst der Dateiname).
     Save(PathBuf),
+    /// Speichert mit dem Namen, den der Spieler im Fenster „Speichern“ gegeben hat.
+    SaveNamed {
+        path: PathBuf,
+        name: String,
+    },
     Load(PathBuf),
+    /// Löscht einen Stand.
+    Delete(PathBuf),
     QuitToMenu,
 }
 
@@ -63,6 +70,9 @@ impl Notice {
 #[derive(Resource)]
 struct PendingSession {
     state: SimState,
+    /// Takt, bis zu dem die Partie gesichert ist: der Stand der Datei, aus der sie
+    /// geladen wurde; `None` für eine neue Partie.
+    saved_tick: Option<u64>,
     /// Was der Spieler erfährt, sobald die Partie steht.
     notice: Notice,
 }
@@ -110,6 +120,7 @@ fn install_session(world: &mut World) {
     let Some(pending) = world.remove_resource::<PendingSession>() else {
         return;
     };
+    world.resource_mut::<SaveTracker>().saved_tick = pending.saved_tick;
     pending.state.install(world);
     world.resource_mut::<SessionEpoch>().0 += 1;
     world.insert_resource(pending.notice);
@@ -230,16 +241,21 @@ fn handle_requests(world: &mut World) {
                 let state = SimState::generate(world.resource::<sim::GameData>(), config);
                 let mut notice = Notice::default();
                 notice.info(format!("Neue Partie, Seed {seed}"));
-                enter_game(world, state, notice);
+                enter_game(world, state, None, notice);
             }
             SessionRequest::Save(path) => {
-                // Gespeichert wird die Partie, die auf dem Bildschirm steht, auch wenn im
-                // selben Frame schon eine andere bereitliegt.
-                let result = SaveGame::capture(world).and_then(|save| save.write(&path));
+                let name = SaveKind::of(&path).default_name(&path);
+                save(world, &path, name);
+            }
+            SessionRequest::SaveNamed { path, name } => save(world, &path, name),
+            SessionRequest::Delete(path) => {
+                let title = SaveEntry::read(path.clone()).title();
+                let result = std::fs::remove_file(&path);
+                world.resource_mut::<SaveTracker>().changes += 1;
                 let mut notice = world.resource_mut::<Notice>();
                 match result {
-                    Ok(()) => notice.info(format!("Gespeichert: {}", path.display())),
-                    Err(error) => notice.error(error.to_string()),
+                    Ok(()) => notice.info(format!("Gelöscht: „{title}“")),
+                    Err(error) => notice.error(format!("Nicht gelöscht: {error}")),
                 }
             }
             SessionRequest::Load(path) => match SaveGame::read(&path) {
@@ -253,7 +269,8 @@ fn handle_requests(world: &mut World) {
                              Der weitere Verlauf weicht vom Original ab.",
                         );
                     }
-                    enter_game(world, save.state, notice);
+                    let tick = save.state.clock.tick;
+                    enter_game(world, save.state, Some(tick), notice);
                 }
                 // Die laufende Partie bleibt, wie sie ist.
                 Err(error) => world
@@ -274,6 +291,31 @@ fn handle_requests(world: &mut World) {
     }
 }
 
+/// Speichert die Partie, die auf dem Bildschirm steht, auch wenn im selben Frame schon
+/// eine andere bereitliegt.
+fn save(world: &mut World, path: &Path, name: String) {
+    let kind = SaveKind::of(path);
+    let result = SaveGame::capture(world).and_then(|save| {
+        let meta = SaveMeta::describe(&save.state, name.clone(), crate::saves::now());
+        save.write_with(&meta, path)?;
+        Ok(save.state.clock.tick)
+    });
+    let mut tracker = world.resource_mut::<SaveTracker>();
+    tracker.changes += 1;
+    if let Ok(tick) = result {
+        tracker.saved_tick = Some(tick);
+    }
+    let mut notice = world.resource_mut::<Notice>();
+    match (result, kind) {
+        (Ok(tick), SaveKind::Auto(_)) => notice.info(format!(
+            "Automatisch gespeichert: Beginn des Jahres {}",
+            sim::clock::date_of_tick(tick).year
+        )),
+        (Ok(_), _) => notice.info(format!("Gespeichert: „{name}“ ({})", path.display())),
+        (Err(error), _) => notice.error(error.to_string()),
+    }
+}
+
 /// Hält die Zeit sofort an, nicht erst, wenn die Zeitsteuerung die Stufe das nächste Mal
 /// überträgt: Bis dahin liefen noch Takte.
 fn stop_time(world: &mut World) {
@@ -284,8 +326,12 @@ fn stop_time(world: &mut World) {
 /// Legt eine Partie bereit und verlangt den Wechsel in sie. Eingesetzt wird sie erst mit
 /// dem Zustandswechsel zu Beginn des nächsten Frames (`install_session`); bis dahin läuft,
 /// was auf dem Bildschirm steht, unverändert zu Ende.
-fn enter_game(world: &mut World, state: SimState, notice: Notice) {
-    world.insert_resource(PendingSession { state, notice });
+fn enter_game(world: &mut World, state: SimState, saved_tick: Option<u64>, notice: Notice) {
+    world.insert_resource(PendingSession {
+        state,
+        saved_tick,
+        notice,
+    });
     // Jede Partie beginnt pausiert: erst umsehen, dann die Zeit laufen lassen. Die Zeit
     // steht ab sofort, damit die neue Partie nicht schon Takte rechnet, bevor der Spieler
     // sie sieht.

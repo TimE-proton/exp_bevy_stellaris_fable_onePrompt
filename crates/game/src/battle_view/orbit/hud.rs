@@ -31,6 +31,9 @@ pub const OVERVIEW: &str = "Übersicht";
 pub const LAST_STATE: &str = "Stand am Ende der Belagerung";
 
 const BAD: Color32 = Color32::from_rgb(235, 110, 95);
+const GOOD: Color32 = Color32::from_rgb(120, 200, 140);
+/// Für Zuschauer: weder Freude noch Trauer.
+const NEUTRAL: Color32 = Color32::from_rgb(225, 228, 235);
 const WARN: Color32 = Color32::from_rgb(240, 190, 80);
 
 /// Was der Spieler in den Tafeln ausgelöst hat.
@@ -518,7 +521,35 @@ fn resting_banner(
         });
 }
 
-fn result_window(ctx: &egui::Context, watched: &WatchedSiege, actions: &mut Vec<HudAction>) {
+/// Farbe der Überschrift im Ausgang, aus der Sicht des Spielers: Fällt die Welt, ist das
+/// gut für den Belagerer und schlecht für den Verteidiger, und umgekehrt. Wer nur zusieht,
+/// liest sie neutral.
+pub fn result_color(fell: bool, card: &SiegeCard, player: Option<sim::ids::PolityId>) -> Color32 {
+    match player {
+        Some(player) if player == card.attacker => {
+            if fell {
+                GOOD
+            } else {
+                BAD
+            }
+        }
+        Some(player) if player == card.defender => {
+            if fell {
+                BAD
+            } else {
+                GOOD
+            }
+        }
+        _ => NEUTRAL,
+    }
+}
+
+fn result_window(
+    ctx: &egui::Context,
+    watched: &WatchedSiege,
+    player: Option<sim::ids::PolityId>,
+    actions: &mut Vec<HudAction>,
+) {
     let Some(result) = &watched.result else {
         return;
     };
@@ -531,7 +562,7 @@ fn result_window(ctx: &egui::Context, watched: &WatchedSiege, actions: &mut Vec<
         .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
         .show(ctx, |ui| {
             ui.set_width(440.0);
-            let color = if result.fell { BAD } else { ACCENT };
+            let color = result_color(result.fell, &watched.card, player);
             ui.label(RichText::new(&result.headline).color(color).strong());
             ui.add_space(4.0);
             if result.lines.is_empty() {
@@ -594,9 +625,9 @@ pub(super) fn draw_hud(
     let free = root.available_rect_before_wrap();
     let ctx = root.ctx().clone();
     resting_banner(&ctx, free, &world, &watched, &mut actions);
-    result_window(&ctx, &watched, &mut actions);
+    result_window(&ctx, &watched, world.config.player, &mut actions);
     if ui_state.help_open {
-        panels::help_window(&ctx, &mut ui_state.help_open, true);
+        panels::help_window(&ctx, &mut ui_state.help_open, panels::HelpTopic::Orbit);
     }
     // Was Leiste und Tafel belegen, gehört nicht der Szene.
     cover.record(&root);
