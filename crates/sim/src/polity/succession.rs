@@ -1619,6 +1619,16 @@ mod tests {
         state.finance.polities[parent.index()].war_weariness = 40.0;
         let tech = data.tech_index("antrieb_2").unwrap();
         state.research.grant(&data, parent, tech);
+        // Was Gemeinschaft 0 über die Mutter weiß.
+        let observer = PolityId(0);
+        state.diplomacy.dossiers.insert(
+            (observer, parent),
+            crate::diplomacy::Dossier {
+                logit: [0.0, -2.0, -1.0, -3.0],
+                weight: 4.0,
+                ..Default::default()
+            },
+        );
         let founding =
             Founding::free_state(state.polities.get(parent), state.galaxy.planet(colony));
         assert!(founding.name.starts_with("Freistaat "));
@@ -1667,6 +1677,15 @@ mod tests {
         );
         assert!(state.research.knows(child, tech));
         assert_eq!(state.research.known(child), state.research.known(parent));
+        // Geerbt: die Grundhaltung, und bei den Beobachtern das halbe Bild der Mutter.
+        assert_eq!(
+            state.ai.minds.anchor_archetype(child),
+            state.ai.minds.anchor_archetype(parent)
+        );
+        let seen = state.diplomacy.dossier(observer, child);
+        assert_eq!(seen.logit, [0.0, -1.0, -0.5, -1.5]);
+        assert_eq!(seen.weight, 2.0);
+        assert!(seen.clues.is_empty());
         // Werke und Frachter rechnen sofort mit der geerbten Technik.
         let effects = state.research.effects(child);
         assert!(effects.fleet_speed > 1.0);

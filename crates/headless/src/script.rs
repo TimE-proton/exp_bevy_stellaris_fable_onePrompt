@@ -45,11 +45,14 @@ pub struct ScriptArgs {
     /// 35 ihrem nächsten Nachbarn den Krieg und schließen je 15 Jahre später Frieden;
     /// Flotten, Belagerungen und Verteidigung führt auf allen Seiten die KI.
     /// `diplomat`: Gemeinschaft 0 führt vom ersten Tag an ein Spieler nach Drehbuch, der
-    /// die Vereinigung sucht (Verträge, Beteiligungen, Vereinigung unter eigener Führung,
-    /// Schutz für Kleine, nie Krieg). `eroberer`: Gemeinschaft 0 führt ein Spieler nach
-    /// Drehbuch, der vom Jahr 20 an schwache Nachbarn mit dem Ziel der Unterwerfung angreift;
-    /// er rüstet vom Jahr 15 an auf das Vierfache der Startflotte und hebt Truppen aus;
-    /// seine Flotten führt vom Jahr 20 an das Drehbuch. `verweigerer`: Gemeinschaft 0 führt
+    /// die Vereinigung sucht (Verträge, Beteiligungen, Vereinigung unter eigener Führung
+    /// oder unter einem deutlich stärkeren Partner, Schutz für Kleine, nie Krieg); er hält
+    /// seine Flotte vom Jahr 30 an zur Abschreckung auf dem Vierfachen der Startflotte und
+    /// gibt im Krieg erst nach, wenn er deutlich zurückliegt. `eroberer`: Gemeinschaft 0
+    /// führt ein Spieler nach Drehbuch, der vom Jahr 20 an schwache Nachbarn mit dem Ziel
+    /// der Unterwerfung angreift, sich zwischen den Kriegen erholt und den Rücken mit Handel
+    /// und Nichtangriff frei hält; er rüstet vom Jahr 15 an auf das Vierfache der
+    /// Startflotte und hebt Truppen aus; seine Flotten führt vom Jahr 20 an das Drehbuch. `verweigerer`: Gemeinschaft 0 führt
     /// ein Spieler nach Drehbuch, der nie verhandelt (kein Vorschlag, keine Antwort).
     #[arg(long, value_enum)]
     pub preset: Option<Preset>,

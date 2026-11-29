@@ -480,4 +480,55 @@ mod tests {
             other => panic!("{other:?}"),
         }
     }
+
+    #[test]
+    fn in_the_last_stand_a_clear_lead_decides_otherwise_the_stronger() {
+        let levers = crate::data::GameData::load_workspace()
+            .unwrap()
+            .diplomacy
+            .levers;
+        let (a, b) = (PolityId(0), PolityId(1));
+        let late = TICKS_PER_DAY * DAYS_PER_MONTH * levers.war_max_months as u64;
+        let victor = |war: &War, power: [f32; 2]| match final_diktat(
+            war,
+            a,
+            b,
+            [10.0, 10.0],
+            [false; 2],
+            power,
+            late,
+            &levers,
+        ) {
+            Some(Diktat::Imposed { victor, terms }) => {
+                assert!(terms.subjugate);
+                victor
+            }
+            other => panic!("{other:?}"),
+        };
+        // Zwei genommene Kolonien: knapp vorn, aber die andere ist viermal so stark.
+        let mut close = war();
+        close.taken = [30.0, 0.0];
+        assert!(score_for(&close, 0, [10.0, 10.0], &levers).abs() < levers.terms_tribute);
+        assert_eq!(victor(&close, [0.1, 0.4]), b);
+        assert_eq!(victor(&close, [0.4, 0.1]), a);
+        // Ein deutlicher Vorsprung entscheidet gegen die Macht.
+        let mut clear = war();
+        clear.taken = [400.0, 0.0];
+        assert!(score_for(&clear, 0, [10.0, 10.0], &levers) >= levers.terms_tribute);
+        assert_eq!(victor(&clear, [0.1, 0.4]), a);
+        // Vor der Frist gilt das gewöhnliche Diktat.
+        assert_eq!(
+            final_diktat(
+                &close,
+                a,
+                b,
+                [10.0, 10.0],
+                [false; 2],
+                [0.1, 0.4],
+                0,
+                &levers
+            ),
+            None
+        );
+    }
 }

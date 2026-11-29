@@ -173,8 +173,9 @@ pub struct DiplomacyLevers {
     /// So viele Indizien behält ein Dossier, so viele Taten das öffentliche Protokoll.
     pub clues_kept: usize,
     pub acts_kept: usize,
-    /// Stetige Indizien (Rüstung) erfassen. Erst sinnvoll, wenn die Führung ihre Rüstung
-    /// nach ihrer Haltung bemisst.
+    /// Stetige Indizien (Rüstung) erfassen: Die Führung bemisst ihre Rüstung nach ihrer
+    /// Haltung (`AiState::minds`, Rüstungsfaktor), Beobachter lesen sie einmal im Jahr aus
+    /// der öffentlichen Messung (`diplomacy::evidence::arming_acts`).
     pub continuous_evidence: bool,
     /// Die KI eröffnet selbst (trägt Bindungen an). Kommt mit der strategischen Führung.
     pub ai_openings: bool,

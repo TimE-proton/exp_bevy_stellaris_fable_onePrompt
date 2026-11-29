@@ -57,6 +57,10 @@ pub const CONQUEST_FROM_YEAR: u64 = 20;
 /// Eroberer den Krieg.
 const CONQUEST_ODDS: f32 = 1.0;
 
+/// Schutz bietet der Diplomat auch bedrohten Partnern an, die weniger als diesen Anteil
+/// seiner Macht haben.
+const WARD_RATIO: f32 = 0.5;
+
 /// Ist der Partner einer Union um diesen Faktor stärker, folgt ihm der Diplomat in der
 /// Vereinigung, statt sie selbst zu führen.
 const FOLLOW_RATIO: f32 = 1.25;
@@ -245,9 +249,17 @@ fn diplomat(ground: &Ground, who: PolityId, out: &mut Vec<SimCommand>) {
             propose(ground, who, other, Deal::Merge { lead }, out);
             continue;
         }
-        // Schutz für Kleine, sobald gemessen ist, wer klein ist.
+        // Schutz für Kleine, sobald gemessen ist, wer klein ist; ebenso für Schwächere,
+        // die ihr schon Nichtangriff zugesagt haben und bedroht sind.
         let power = ground.diplomacy.surveyed(other).power;
-        if power > 0.0 && power < levers.minor_share {
+        let own = ground.diplomacy.surveyed(who).power;
+        let weaker_partner = power > 0.0
+            && power < WARD_RATIO * own
+            && ground
+                .diplomacy
+                .has_treaty(who, other, TreatyKind::NonAggression)
+            && ground.picture(Perspective::Public, other, who).threat >= 0.5;
+        if power > 0.0 && (power < levers.minor_share || weaker_partner) {
             propose(ground, who, other, Deal::Protectorate { ward: other }, out);
         }
         if let Some(kind) = next_rung(ground, who, other) {

@@ -1348,8 +1348,12 @@ eine Gemeinschaft diplomatisch tun kann, ist ein Befehl, für den Spieler wie f�
   Jahre lang nicht, schlägt der stärkste von der KI geführte Souverän gegen den
   schwächsten zu, mit dem Ziel der Unterwerfung und ohne auf seine Aussicht zu warten. Ein
   Krieg zwischen zwei Souveränen endet dann nicht ohne Unterwerfung: Frieden ohne sie
-  nimmt niemand an, und nach `war_max_months` unterwirft sich, wer zurückliegt. So endet
-  auch eine Partie, in der eine Seite nie verhandelt.
+  nimmt niemand an, und nach `war_max_months` unterwirft sich, wer um wenigstens
+  `terms_tribute` zurückliegt; liegt keiner so weit vorn, unterwirft sich der Schwächere
+  (Machtanteil der Erhebung). Zwei genommene Kolonien wiegen so nicht die vierfache
+  Übermacht auf (früher wurde eine Gemeinschaft mit 49 Mrd. Einwohnern und 1766 Stärke
+  nach 16 Jahren Vasall einer mit 13 Mrd. und 640, die zwei Kolonien genommen hatte). So
+  endet auch eine Partie, in der eine Seite nie verhandelt.
 - **Schutz und Vereinigung**: Ein Schützling tritt gewollt unter eine Schutzmacht (seine
   Welten gelten als beigetreten) und zahlt einen kleinen Tribut, ein Vasall einen
   größeren. Halten Union, Verflechtung (`merge_tie`) und kulturelle Nähe
@@ -1374,7 +1378,14 @@ den vier möglichen Anfangsmischungen (Schwerpunkt `anchor_main`, sonst `anchor_
 und mit einer weicheren Wahl (`observer_temperature`), denn die Lage kennt der
 Beobachter nur von außen. Was eine öffentliche Regel vorschreibt (Gründerzeit, unreife
 Stufe, Frieden im Krieg um Unterwerfung, Endkampf; `sim::diplomacy::rules`), ist kein
-Indiz, ebenso wenig der alltägliche Anteilstausch. Die Einschätzung ist ein Schluss aus
+Indiz, ebenso wenig der alltägliche Anteilstausch. Zwei weitere Taten sind öffentlich:
+ein **Embargo** (es verhängt nur, wer sich verschließt; gemessen an der Verschlossenheit
+der Profile, weich um `open` 0,55) und einmal im Jahr die **Rüstung** im Frieden
+(`continuous_evidence`): der Anteil an allen Flotten durch den Anteil an allen Einnahmen,
+mit dem Mittel der vier Grundhaltungen bei der öffentlichen Bedrohung auf das Maß
+`arm0 + arm1 · Bedrohung` umgerechnet, denn so bemisst die Führung ihre Rüstung. Ein
+**Freistaat** trägt die Grundhaltung seiner Herkunft, wie ihre Kultur, und wer die Herkunft
+kannte, beginnt mit dem halben Bild von ihr. Die Einschätzung ist ein Schluss aus
 Taten, nie ein Blick in die Führung; die Haltungen sind außerhalb der KI nicht lesbar,
 und der Spieler wird beurteilt wie jede KI. Fremde Flotten und Technik kennt niemand
 genau: Schätzungen sind Spannen, die mit dem Einblick schrumpfen.
@@ -1402,8 +1413,10 @@ Dossiers). Die Wahl wird ein Plan für `plan_years`:
 - **Frieden** nach Bilanz, Ziel und Müdigkeit: Wer vorn liegt, fordert, was das Band
   erlaubt (Tribut und die nächsten Kolonien des Gegners, bis `max_cede` Welten), auch
   müde; wer auf Unterwerfung aus ist, wartet bis zur halben Frist, solange er frisch ist
-  oder vorn liegt, und nimmt danach, was der Vorsprung erlaubt; wer weit zurückliegt,
-  gibt nach oder bietet Frieden ohne Bedingungen an.
+  oder vorn liegt, und nimmt danach, was der Vorsprung erlaubt; wer um `terms_tribute`
+  zurückliegt, kauft sich mit Tribut frei. Frieden ohne Bedingungen bietet an, wer müde
+  ist, solange keiner deutlich vorn liegt, oder wer nach `status_quo_months` ohne
+  Vorsprung keine Aussicht sieht.
 - **Schutz**: Kleine suchen einmal im Jahr Schutz bei der, der sie am meisten zutrauen.
 
 Wie verschieden die Grundhaltungen handeln, zeigt `cargo sweep` (Tabelle „Verhalten je

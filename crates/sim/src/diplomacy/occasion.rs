@@ -162,10 +162,13 @@ pub const LIMITED: usize = 1;
 /// Wahlen beim Embargo.
 pub const EMBARGO: usize = 0;
 
-/// Ein Embargo verhängt, wer weniger offen ist als diese Grenze (die Regel der Führung);
-/// Beobachter messen weich, mit dieser Breite.
-const EMBARGO_OPEN: f32 = 0.5;
-const EMBARGO_SOFT: f32 = 0.05;
+/// Ein Embargo verhängt, wer sich verschließt (die Regel der Führung: `open` unter der
+/// Hälfte). Beobachter messen weich um eine etwas höhere Grenze, mit dieser Breite: Die
+/// Mischung einer Expansionistischen liegt knapp über der Hälfte und rutscht unter Druck
+/// darunter (gemessen verhängen Expansionistische so oft Embargos wie Misstrauische,
+/// Kooperative und Opportunistische nie).
+const EMBARGO_OPEN: f32 = 0.55;
+const EMBARGO_SOFT: f32 = 0.03;
 
 impl Occasion {
     /// Bezeichnungen der Wahlen; leer für stetige Gelegenheiten.
@@ -620,6 +623,29 @@ mod tests {
             decline_reason(white, &ahead, profile, levers),
             DeclineReason::Ahead
         );
+    }
+
+    #[test]
+    fn an_embargo_points_to_the_closed_archetypes() {
+        let data = data();
+        let levers = data.diplomacy.levers.for_observers();
+        let profiles = crate::diplomacy::evidence::anchored_profiles(&data);
+        let occasion = Occasion::Embargo(calm());
+        let ll: Vec<f32> = profiles
+            .iter()
+            .map(|profile| log_likelihood(profile, &occasion, Observed::Option(EMBARGO), &levers))
+            .collect();
+        let (coop, opp, miss, exp) = (
+            ll[Archetype::Cooperative.index()],
+            ll[Archetype::Opportunistic.index()],
+            ll[Archetype::Paranoid.index()],
+            ll[Archetype::Expansionist.index()],
+        );
+        // Misstrauische und Expansionistische verhängen Embargos, die anderen kaum.
+        assert!(miss > coop + 2.0 && miss > opp + 2.0, "{ll:?}");
+        assert!(exp > coop + 2.0 && exp > opp + 1.5, "{ll:?}");
+        // Zwischen den beiden Verschlossenen entscheidet ein Embargo wenig.
+        assert!((miss - exp).abs() < 0.5, "{ll:?}");
     }
 
     #[test]

@@ -70,8 +70,11 @@
         terms_years: 10,
         // Gemessen (16 Partien, 250 Jahre): Bei 20 Punkten reichte der Vorsprung fast nie
         // für Bedingungen, und 64 % der Kriege endeten ohne; bei 10 sind es 58 %, und
-        // Tribut mit Abtretung kommt doppelt so oft vor.
-        terms_tribute: 10.0,
+        // Tribut mit Abtretung kommt doppelt so oft vor. Seit sich, wer um diesen Wert
+        // zurückliegt, mit Tribut freikauft, statt Frieden ohne Bedingungen anzubieten,
+        // und bei 8 Punkten (32 Partien): 48 % der Frieden ohne Bedingungen, 26 % mit
+        // Tribut oder Abtretung.
+        terms_tribute: 8.0,
         terms_subjugate: 40.0,
         // Was die Unterwerfung den Unterlegenen in der Abwägung kostet (Anteil seiner
         // Bevölkerung): Wer weit zurückliegt und müde ist, fügt sich.
@@ -88,7 +91,11 @@
         clue_weight: (opening: 1.5, answer: 0.8, terms: 1.0, continuous: 0.6),
         clues_kept: 16,
         acts_kept: 256,
-        continuous_evidence: false,
+        // Rüstung im Frieden als Indiz (einmal im Jahr, siehe evidence::arming_acts).
+        // Gemessen (32 Partien, 250 Jahre, zusammen mit dem Embargo als Tat): Im Jahr 60
+        // nennen 51 % der Dossiers die wahre Grundhaltung zuerst (vorher 46 %), am Ende
+        // 47 % (vorher 35 %).
+        continuous_evidence: true,
         // Die KI trägt selbst Bindungen an und plant Kriege (nach der Gründerzeit).
         ai_openings: true,
         // Die KI bietet im Krieg selbst Frieden an oder fordert Bedingungen. Kriege, die

@@ -458,6 +458,8 @@ pub struct RunSummary {
     /// Treffer und Zahl der Dossiers am Ende, nach dem Stand der Beurteilten: frei und von
     /// Beginn an, untergeordnet, durch Abspaltung entstanden. Nur mit `reveal`.
     pub accuracy_split: [[u32; 2]; 3],
+    /// Ebenso je Stand: Zeile = wahre, Spalte = führende Grundhaltung der Einschätzung.
+    pub confusion_split: [[[u32; 4]; 4]; 3],
 }
 
 /// Stand der Partie zu einem Jahresbeginn.
@@ -821,7 +823,8 @@ pub fn summarize(sim: &Headless) -> RunSummary {
         public_accuracy: accuracy(sim, true).map(|(share, _)| share),
         marks: Vec::new(),
         first_fate: None,
-        accuracy_split: accuracy_split(sim),
+        accuracy_split: accuracy_split(sim).0,
+        confusion_split: accuracy_split(sim).1,
     }
 }
 
@@ -892,13 +895,14 @@ fn accuracy(sim: &Headless, public: bool) -> Option<(f64, u32)> {
 
 /// Treffer der Dossiers am Ende je Stand der Beurteilten (siehe
 /// [`RunSummary::accuracy_split`]).
-fn accuracy_split(sim: &Headless) -> [[u32; 2]; 3] {
+fn accuracy_split(sim: &Headless) -> ([[u32; 2]; 3], [[[u32; 4]; 4]; 3]) {
     let truth = truth(sim);
     let diplomacy = sim.world().resource::<crate::diplomacy::Diplomacy>();
     let founders = sim.world().resource::<GameData>().galaxy.polities as usize;
     let alive: Vec<PolityId> = sim.polities().alive().map(|polity| polity.id).collect();
     let scripted = &sim.world().resource::<AiState>().diplomacy_hold;
     let mut split = [[0u32; 2]; 3];
+    let mut confusion = [[[0u32; 4]; 4]; 3];
     for subject in alive.iter().filter(|id| !scripted.contains(id)) {
         let Some(true_archetype) = truth.get(subject.index()).copied().flatten() else {
             continue;
@@ -915,10 +919,11 @@ fn accuracy_split(sim: &Headless) -> [[u32; 2]; 3] {
             if dossier.weight > 0.0 {
                 split[class][1] += 1;
                 split[class][0] += u32::from(dossier.leading().0 == true_archetype);
+                confusion[class][true_archetype.index()][dossier.leading().0.index()] += 1;
             }
         }
     }
-    split
+    (split, confusion)
 }
 
 /// Ein kompletter KI-gegen-KI-Lauf.

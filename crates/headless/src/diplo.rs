@@ -305,6 +305,16 @@ pub fn print(runs: &[RunSummary], years: u64) {
                 sum[1] += add[1];
             }
         }
+        let mut confusion = [[[0u32; 4]; 4]; 3];
+        for run in runs {
+            for (class, add) in confusion.iter_mut().zip(run.confusion_split) {
+                for (row, add) in class.iter_mut().zip(add) {
+                    for (slot, add) in row.iter_mut().zip(add) {
+                        *slot += add;
+                    }
+                }
+            }
+        }
         let share = |pair: [u32; 2]| 100.0 * pair[0] as f64 / pair[1].max(1) as f64;
         println!(
             "  über freie Gründer {:.0} % von {}, über Untergeordnete {:.0} % von {}, über Abgespaltene {:.0} % von {}",
@@ -314,6 +324,10 @@ pub fn print(runs: &[RunSummary], years: u64) {
             split[1][1],
             share(split[2]),
             split[2][1]
+        );
+        println!(
+            "  am Ende, Zeile = wahre, Spalte = geschätzte Grundhaltung (koop/opp/miss/exp): Gründer {:?}, Untergeordnete {:?}, Abgespaltene {:?}",
+            confusion[0], confusion[1], confusion[2]
         );
     }
 }
