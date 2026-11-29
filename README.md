@@ -912,7 +912,13 @@ für die Gemeinschaft des Spielers und nur, wenn sich etwas ändern soll.
   blockiert. Werften zählen nur im eigenen Gebiet. Einem Eindringling stellt sich eine
   Flotte, die nicht in einem Hafen liegt und deren Tank für den Weg nicht reicht, erst
   nach dem Auftanken. Was nach dem Rückweg von einer Unternehmung im Tank bleiben soll,
-  ist ein Achtel (gemessen: mit einem Zwanzigstel kamen die Flotten leer an).
+  ist ein Achtel (gemessen: mit einem Zwanzigstel kamen die Flotten leer an). Wer leer
+  gefahren in einem Hafen liegt, der ihm nichts verkauft (einem verbündeten, dessen Markt
+  keinen Treibstoff hat), oder in einem System, in dem ein Gegner steht, ohne dass es zum
+  Gefecht kommt, schleppt sich in den nächsten eigenen Hafen; ein neues Schiff wartet aufs
+  Auftanken nur dort, wo es etwas bekommt. Auf dem Weg zum Auftanken umgeht eine Flotte
+  Systeme mit Gegnern nur, wenn der Umweg höchstens anderthalbmal so lang ist wie der
+  kürzeste Weg: Mit leerem Tank kostet jeder Umweg Tage.
 - **Zugang.** Jeder Marschbefehl der KI geht durch `Hand::move_fleet`; bei geschlossenen
   Grenzen (`diplomacy.closed_borders`) prüft die Hand ihn vorher wie der Kern (Ziel
   betretbar, Weg nur durch offenes Gebiet, hinaus aus einem System, das nicht mehr
@@ -1203,8 +1209,14 @@ in `balance.ron` unter `military.ai.siege`.
   Hauptwelt an, fasst Treibstoff und Munition und schifft Truppen ein, für einen Sturm
   das `storm_ratio`-Fache der geschätzten Verteidiger, mindestens die Besatzungstruppe
   mit Aufschlag, mit `supply_days` Tagen Nachschub; `garrison_keep` der Stammgarnison
-  bleibt zu Hause. Kommen Truppen, Treibstoff oder eine sichere Lage am Ziel in
-  `muster_days` nicht zusammen, endet der Feldzug, und das Ziel bleibt wählbar. Marsch:
+  bleibt zu Hause (`supply_days` ist 120, so viel, wie an Bord geht). Kommen Truppen,
+  Treibstoff oder eine sichere Lage am Ziel in `muster_days` nicht zusammen, endet der
+  Feldzug, und das Ziel bleibt wählbar; ist die Flotte noch unterwegs zum Sammelplatz
+  (etwa weil er unerreichbar ist oder der Hafen keinen Treibstoff verkauft), nach der
+  doppelten Frist. Verlangt wird für den Weg dorthin höchstens `ready_supply` im Tank.
+  Steht am Sammelplatz ein Gegner, dem die Flotte nicht gewachsen ist (`defend_odds`),
+  gibt sie das Sammeln auf, statt hinzufahren, auszuweichen und wiederzukommen; ebenso
+  im Hafen vor dem Ziel, und leer gefahren auf dem Marsch. Marsch:
   über den eigenen Hafen, der dem Ziel am nächsten liegt; dort wartet sie, bis der Tank
   `sail_fuel` erreicht. Bevor sie den Sammelplatz und diesen Hafen verlässt, prüft sie
   das Ziel noch einmal wie bei der Wahl, mit den Häfen und der Schätzung von heute und
@@ -1239,21 +1251,28 @@ in `balance.ron` unter `military.ai.siege`.
   gewählte Weg es vorsieht; unter Flächenbeschuss erst, wenn der Beschuss schon seit dem
   Vortag gilt und die Probe des Sturms dann noch trägt.
 - **Plündern** (`wants_sack`). Nie, wo die Gemeinschaft selbst mehr als
-  `area_stake_max` der Betriebe hält. Aus Not, wenn die Kasse weniger als
+  `area_stake_max` der Betriebe hält, und nie um eine Beute unter `sack_min_months`
+  Monatseinnahmen (0,5; `siege::conquest::sack_value` rechnet sie wie die Plünderung
+  selbst). Aus Not, wenn die Kasse weniger als
   `sack_below_months` Monate Flotte deckt oder der Sold im Rückstand ist. Sonst, wenn die
   Raublust mal 0,5 bis 1,5 nach dem Wagemut, und `sack_grudge` dazu, wenn der Verteidiger
-  eigenes Vermögen vernichtet oder geplündert hat, `sack_greed` erreicht: Wagemutige
+  eigenes Vermögen vernichtet oder geplündert hat, `sack_greed` (0,6) erreicht: Wagemutige
   Opportunistinnen und Expansionistinnen plündern, Kooperative und Misstrauische kaum.
+  Mit `sack_greed` 0,5 und ohne Mindestbeute fielen 15 bis 18 % der Welten einer
+  Plünderung zum Opfer, oft um wenige hundert Credits; gemessen seither siehe unten.
 - **Aufheben.** Vor einem Entsatz, dem die Flotte nicht gewachsen ist; wenn der Rückweg
   sonst nicht mehr im Tank wäre (heim zum Auftanken, höchstens `sorties` Mal je
   Feldzug, und nur, wenn ein voller Tank vom nächsten Hafen aus über dem Ziel Zeit für
   einen der Wege ließe); wenn die Welt nur mit mehr Truppen zu nehmen ist und zu Hause
-  welche stehen (holen und wiederkommen); und wenn kein Weg zum Ziel führt. Eine
+  welche stehen (holen und wiederkommen); wenn der Nachschub der Truppen an Bord nur
+  noch für den Rückweg zum nächsten eigenen Hafen und zehn Tage reicht (heim, wie zum
+  Auftanken: Ein Weg, der länger braucht, als der Nachschub reicht, gilt nicht); und
+  wenn kein Weg zum Ziel führt. Eine
   aufgegebene Welt wird `retry_days` lang nicht wieder Ziel, nach jedem weiteren
   Scheitern an ihr ein Vielfaches davon.
 - **Nach dem Feldzug.** Endet ein Feldzug (aufgegeben, die Welt gefallen, der
-  Sammelplatz verloren), läuft die Flotte den nächsten eigenen Hafen an, bevor die
-  Grundhaltung sie übernimmt. Truppen, die dann noch an Bord sind, gehen im Frieden
+  Sammelplatz verloren), läuft die Flotte den nächsten eigenen Hafen an, an dem kein
+  Gegner steht (gibt es keinen, den nächsten), bevor die Grundhaltung sie übernimmt. Truppen, die dann noch an Bord sind, gehen im Frieden
   sofort und im Krieg `land_after_days` nach dem Ende des Feldzugs im nächsten eigenen
   Hafen an Land, wenn bis dahin kein neuer Feldzug sie braucht.
 - **Verteidigungspläne, monatlich.** Jede Welt bekommt ein Ausbauziel nach ihrer Lage:
