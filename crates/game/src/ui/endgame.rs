@@ -1132,13 +1132,13 @@ mod tests {
             .find(|bloc| bloc.head == second)
             .unwrap();
         assert_eq!(second_bloc.forced, 700.0);
-        let expected = (gauge.clear_lead() && leader.joined + leader.forced > 0.0).then(|| {
-            if leader.joined > leader.forced {
-                Ending::Metamorphosis
-            } else {
-                Ending::Extinction
-            }
-        });
+        let ending = if leader.joined > leader.forced {
+            Ending::Metamorphosis
+        } else {
+            Ending::Extinction
+        };
+        let expected =
+            (gauge.clear_lead() && leader.joined + leader.forced > 0.0).then_some(ending);
         assert_eq!(gauge.tendency(), expected);
         // Mit deutlichem Vorsprung und genommenen Welten weist die Tendenz zur Auslöschung.
         let mut ahead = gauge.clone();
