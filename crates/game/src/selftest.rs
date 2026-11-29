@@ -183,7 +183,7 @@ impl Plugin for SelftestPlugin {
 }
 
 fn start(args: Res<Args>, test: Res<Selftest>, mut requests: MessageWriter<SessionRequest>) {
-    if test.frame == 0 && args.seed.is_none() && args.load.is_none() {
+    if test.frame == 0 && args.seed.is_none() && args.load.is_none() && !args.tutorial {
         requests.write(SessionRequest::NewGame { seed: 1 });
     }
 }

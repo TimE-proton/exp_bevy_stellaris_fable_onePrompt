@@ -4,13 +4,16 @@
 pub(crate) mod analysis;
 pub(crate) mod budget;
 pub(crate) mod diplomacy;
-mod economy;
+pub(crate) mod economy;
 pub(crate) mod endgame;
 mod finance;
 pub(crate) mod fleets;
 pub(crate) mod format;
 pub(crate) mod panels;
+pub(crate) mod saves;
 pub(crate) mod siege;
+#[cfg(test)]
+mod sizes;
 pub(crate) mod tech;
 #[cfg(test)]
 pub(crate) mod testing;
@@ -25,12 +28,14 @@ use crate::endings::{self, Endings};
 use crate::history::PriceHistory;
 use crate::map::{FocusSystem, Selection};
 use crate::pointer::UiCover;
-use crate::session::{Notice, SessionRequest, quicksave_path};
+use crate::saves::{SaveDir, SaveTracker};
+use crate::session::{Notice, SessionRequest};
 use crate::siege_markers::SiegeMarkers;
 use crate::state::AppState;
 use crate::time_control::SimSpeed;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
+use bevy_egui::egui;
 use bevy_egui::input::egui_wants_any_keyboard_input;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 use sim::chronicle::Chronicle;
@@ -125,6 +130,10 @@ pub struct UiState {
     /// Was aus der Gemeinschaft des Spielers geworden ist; die Kopfleiste nennt es, wenn
     /// er nur noch zusieht.
     pub player_fate: PlayerFate,
+    /// Fenster „Speichern“ und „Laden“.
+    pub saves: saves::SavesUi,
+    /// Fortschritt der Einführung, wenn diese Partie eine ist.
+    pub tutorial: crate::tutorial::TutorialUi,
 }
 
 impl UiState {
@@ -147,6 +156,9 @@ impl UiState {
         self.siege.forget_game();
         self.diplomacy.forget_game();
         self.end.forget_game();
+        self.saves.forget_game();
+        // Eine Einführung gilt nur ihrer Partie; ein geladener Stand bringt seine mit.
+        self.tutorial = crate::tutorial::TutorialUi::default();
     }
 }
 
@@ -183,6 +195,8 @@ impl Default for UiState {
             diplomacy: diplomacy::DiplomacyUi::default(),
             end: endgame::EndUi::default(),
             player_fate: PlayerFate::default(),
+            saves: saves::SavesUi::default(),
+            tutorial: crate::tutorial::TutorialUi::default(),
         }
     }
 }
@@ -223,6 +237,8 @@ pub struct PracticeParams<'w> {
     endings: ResMut<'w, Endings>,
     /// Die Belagerung, die die Orbitansicht gerade zeigt.
     watched_siege: Option<Res<'w, WatchedSiege>>,
+    save_dir: Res<'w, SaveDir>,
+    save_tracker: Res<'w, SaveTracker>,
 }
 
 pub struct UiPlugin;
@@ -235,9 +251,16 @@ impl Plugin for UiPlugin {
             .add_systems(OnExit(AppState::InGame), forget_game)
             .add_systems(
                 Update,
-                hotkeys
-                    .run_if(in_state(AppState::InGame))
-                    .run_if(not(egui_wants_any_keyboard_input)),
+                (
+                    // Esc gehört erst einem Textfeld, das es braucht (es schließt dort
+                    // selbst); die F-Tasten tippen nie Text und wirken immer, auch während
+                    // das Namensfeld von „Speichern“ den Fokus hat.
+                    escape_key
+                        .run_if(in_state(AppState::InGame))
+                        .run_if(not(egui_wants_any_keyboard_input)),
+                    function_keys.run_if(in_state(AppState::InGame)),
+                    menu_keys.run_if(in_state(AppState::MainMenu)),
+                ),
             )
             .add_systems(EguiPrimaryContextPass, draw_ui);
     }
@@ -247,14 +270,53 @@ fn forget_game(mut ui_state: ResMut<UiState>) {
     ui_state.forget_game();
 }
 
-fn hotkeys(
+/// Esc schließt erst, was zuletzt aufging: die Rückfrage, dann „Speichern“ oder „Laden“.
+/// Gibt `true` zurück, wenn es so etwas gab.
+fn close_saves(ui_state: &mut UiState) -> bool {
+    let saves = &mut ui_state.saves;
+    if saves.confirm.is_some() {
+        saves.confirm = None;
+    } else if saves.save_open || saves.load_open {
+        saves.save_open = false;
+        saves.load_open = false;
+    } else {
+        return false;
+    }
+    true
+}
+
+fn escape_key(keys: Res<ButtonInput<KeyCode>>, mut ui_state: ResMut<UiState>) {
+    // Ist nichts von „Speichern“ oder „Laden“ offen, öffnet und schließt Esc das Menü.
+    if keys.just_pressed(KeyCode::Escape) && !close_saves(&mut ui_state) {
+        ui_state.menu_open = !ui_state.menu_open;
+    }
+}
+
+/// Im Hauptmenü: F8 öffnet und schließt „Laden“, Esc schließt Rückfrage und Fenster.
+fn menu_keys(
     keys: Res<ButtonInput<KeyCode>>,
+    wants: Res<bevy_egui::input::EguiWantsInput>,
+    mut ui_state: ResMut<UiState>,
+) {
+    if keys.just_pressed(KeyCode::Escape) && !wants.wants_any_keyboard_input() {
+        close_saves(&mut ui_state);
+    }
+    if keys.just_pressed(KeyCode::F8) {
+        if ui_state.saves.load_open {
+            ui_state.saves.load_open = false;
+            ui_state.saves.confirm = None;
+        } else {
+            ui_state.saves.open_load();
+        }
+    }
+}
+
+fn function_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    dir: Res<SaveDir>,
     mut ui_state: ResMut<UiState>,
     mut session: MessageWriter<SessionRequest>,
 ) {
-    if keys.just_pressed(KeyCode::Escape) {
-        ui_state.menu_open = !ui_state.menu_open;
-    }
     if keys.just_pressed(KeyCode::F1) {
         ui_state.help_open = !ui_state.help_open;
     }
@@ -265,10 +327,27 @@ fn hotkeys(
         ui_state.diplomacy.analysis_open = !ui_state.diplomacy.analysis_open;
     }
     if keys.just_pressed(KeyCode::F5) {
-        session.write(SessionRequest::Save(quicksave_path()));
+        session.write(SessionRequest::Save(dir.quick()));
     }
     if keys.just_pressed(KeyCode::F9) {
-        session.write(SessionRequest::Load(quicksave_path()));
+        session.write(SessionRequest::Load(dir.quick()));
+    }
+    if keys.just_pressed(KeyCode::F6) {
+        if ui_state.saves.save_open {
+            // Mit dem Fenster geht auch seine Rückfrage zu.
+            ui_state.saves.save_open = false;
+            ui_state.saves.confirm = None;
+        } else {
+            ui_state.saves.open_save();
+        }
+    }
+    if keys.just_pressed(KeyCode::F8) {
+        if ui_state.saves.load_open {
+            ui_state.saves.load_open = false;
+            ui_state.saves.confirm = None;
+        } else {
+            ui_state.saves.open_load();
+        }
     }
 }
 
@@ -297,6 +376,16 @@ fn draw_ui(
         *styled = true;
     }
     let mut root = UiCover::root(ctx, "wurzel");
+    {
+        let in_menu = app_state.get() == &AppState::MainMenu;
+        let UiState { saves, .. } = &mut *ui_state;
+        saves.refresh(&practice.save_dir, &practice.save_tracker, in_menu);
+        if !matches!(app_state.get(), AppState::InGame | AppState::MainMenu) {
+            // In der Gefechtsübung gibt es nichts zu speichern oder zu laden.
+            saves.save_open = false;
+            saves.load_open = false;
+        }
+    }
     let mut actions = Vec::new();
     ui_state.player_fate = sim
         .as_ref()
@@ -403,13 +492,8 @@ fn draw_ui(
         }
         (AppState::MainMenu, _) => {
             // Der Aufstellungsdialog der Gefechtsübung tritt an die Stelle des Menüs.
-            if !ui_state.practice_open {
-                panels::main_menu(
-                    &mut root,
-                    &mut ui_state,
-                    quicksave_path().is_file(),
-                    &mut actions,
-                );
+            if !ui_state.practice_open && !ui_state.saves.load_open {
+                panels::main_menu(&mut root, &mut ui_state, &mut actions);
             }
             if let Some(config) = crate::battle_view::practice::setup_dialog(
                 root.ctx(),
@@ -422,6 +506,21 @@ fn draw_ui(
         }
         _ => {}
     }
+    // Speichern und Laden, über allem anderen der Ansicht und unter der Kopfleiste.
+    let saving = app_state.get() == &AppState::InGame;
+    let free = root.available_rect_before_wrap();
+    let screen = root.ctx().content_rect();
+    let area = egui::Rect::from_min_max(egui::pos2(screen.left(), free.top()), screen.max);
+    let scope = saves::SaveScope {
+        dir: &practice.save_dir,
+        tracker: &practice.save_tracker,
+        tick: refs.as_ref().filter(|_| saving).map(|refs| refs.clock.tick),
+        suggestion: refs
+            .as_ref()
+            .map(|refs| saves::suggestion(refs))
+            .unwrap_or_default(),
+    };
+    saves::windows(root.ctx(), area, &mut ui_state.saves, &scope, &mut actions);
     panels::notice(&mut root, &notice);
     // Was die Leisten und Tafeln belegen, gehört nicht der Karte.
     cover.record(&root);
@@ -455,6 +554,7 @@ fn draw_ui(
                 if let (Some(queue), Some(sim)) = (queue.as_mut(), sim.as_ref())
                     && let Some(player) = sim.config.player
                 {
+                    ui_state.tutorial.note_command(&command);
                     queue.push(player, CommandSource::Player, command);
                     if speed.paused {
                         // Ein Befehl gilt erst mit dem nächsten Takt. Steht die Zeit, sähe

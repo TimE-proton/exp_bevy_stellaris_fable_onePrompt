@@ -8,7 +8,8 @@ use crate::battle_view::campaign::{BattleMarker, WATCH, can_watch};
 use crate::endings;
 use crate::history::PriceHistory;
 use crate::map::Selection;
-use crate::session::{Notice, SessionRequest, quicksave_path};
+use crate::saves::SaveDir;
+use crate::session::{Notice, SessionRequest};
 use crate::siege_markers::SiegeMarker;
 use crate::time_control::{SPEED_LABELS, SimSpeed};
 use bevy_egui::egui::{self, Align, Align2, Color32, Layout, RichText};
@@ -154,12 +155,14 @@ pub fn color32(color: Rgb) -> Color32 {
     Color32::from_rgb(byte(color.0), byte(color.1), byte(color.2))
 }
 
-pub fn main_menu(
-    root: &mut egui::Ui,
-    state: &mut UiState,
-    has_quicksave: bool,
-    actions: &mut Vec<UiAction>,
-) {
+/// Knöpfe des Hauptmenüs und des Menüs der Partie, die Tests und README nennen.
+pub const CONTINUE: &str = "Weiterspielen";
+pub const LOAD_MENU: &str = "Laden …";
+pub const SAVE_MENU: &str = "Speichern …";
+pub const QUICKSAVE: &str = "Schnellspeichern (F5)";
+pub const QUICKLOAD: &str = "Schnellladen (F9)";
+
+pub fn main_menu(root: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<UiAction>) {
     egui::Window::new("hauptmenue")
         .title_bar(false)
         .resizable(false)
@@ -173,6 +176,27 @@ pub fn main_menu(
                 ui.label(RichText::new("Es kann nur eine Gemeinschaft geben.").italics());
                 ui.add_space(18.0);
             });
+            ui.vertical_centered_justified(|ui| {
+                if ui
+                    .add(egui::Button::new(
+                        RichText::new(crate::tutorial::TITLE)
+                            .size(18.0)
+                            .color(ACCENT),
+                    ))
+                    .on_hover_text(
+                        "Eine echte Partie mit ruhigem Start. Ein Begleiter führt in elf kurzen \
+                         Schritten durch Karte, Markt, Forschung, Flotten, Diplomatie und \
+                         Endspiel.",
+                    )
+                    .clicked()
+                {
+                    actions.push(UiAction::Session(SessionRequest::Tutorial));
+                }
+            });
+            ui.vertical_centered(|ui| {
+                ui.small("Für den Anfang: eine ruhige Partie mit Begleiter.");
+            });
+            ui.add_space(12.0);
             ui.horizontal(|ui| {
                 ui.label("Seed");
                 ui.add(egui::TextEdit::singleline(&mut state.seed_text).desired_width(140.0));
@@ -195,12 +219,34 @@ pub fn main_menu(
                 {
                     actions.push(UiAction::Session(SessionRequest::NewGame { seed }));
                 }
+                let newest = state.saves.newest_loadable().map(|entry| {
+                    (
+                        entry.path.clone(),
+                        format!(
+                            "Lädt den jüngsten Spielstand: „{}“\n{}",
+                            entry.title(),
+                            super::saves::entry_line(entry)
+                        ),
+                    )
+                });
+                let button = ui
+                    .add_enabled(newest.is_some(), egui::Button::new(CONTINUE))
+                    .on_disabled_hover_text("Noch kein Spielstand vorhanden.");
+                if let Some((path, hover)) = newest
+                    && button.on_hover_text(hover).clicked()
+                {
+                    actions.push(UiAction::Session(SessionRequest::Load(path)));
+                }
                 if ui
-                    .add_enabled(has_quicksave, egui::Button::new("Letzten Spielstand laden"))
+                    .add_enabled(
+                        !state.saves.entries().is_empty(),
+                        egui::Button::new(LOAD_MENU),
+                    )
+                    .on_hover_text("Alle Spielstände, der jüngste zuerst.")
                     .on_disabled_hover_text("Noch kein Spielstand vorhanden.")
                     .clicked()
                 {
-                    actions.push(UiAction::Session(SessionRequest::Load(quicksave_path())));
+                    state.saves.open_load();
                 }
                 if ui
                     .button("Gefechtsübung")
@@ -251,17 +297,37 @@ pub fn in_game(
         .default_size(430.0)
         .size_range(300.0..=640.0)
         .show(root, |ui| left_panel(ui, sim, state, selection, actions));
-    egui::Panel::right("gemeinschaften")
+    let guide = state.tutorial.shown();
+    let right_panel = egui::Panel::right("gemeinschaften")
         .resizable(true)
         .default_size(290.0)
         // Breit genug für lange Namen neben dem Stand der Beziehung („untersteht“).
         .size_range(220.0..=460.0)
-        .show(root, |ui| polities_panel(ui, sim, &mut state.end, actions));
+        .show(root, |ui| {
+            if state.tutorial.shown() {
+                // Der Begleiter der Einführung steht unten in der Tafel und deckt nichts von
+                // der Karte ab; die Gemeinschaften darüber rollen, wenn der Platz knapp wird.
+                egui::Panel::bottom("einfuehrung")
+                    .resizable(false)
+                    .show(ui, |ui| crate::tutorial::guide(ui, &mut state.tutorial));
+                egui::ScrollArea::vertical()
+                    .id_salt("gemeinschaften_rollen")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| polities_panel(ui, sim, &mut state.end, actions));
+            } else {
+                polities_panel(ui, sim, &mut state.end, actions);
+            }
+        });
 
     let ctx = root.ctx().clone();
     battle_markers(&ctx, root.available_rect_before_wrap(), markers, actions);
     let shown_planet = shown_planet(sim, selection);
-    let area = window_area(&ctx, bar.response.rect.bottom());
+    let mut area = window_area(&ctx, bar.response.rect.bottom());
+    if guide {
+        // Die Fenster bleiben links der rechten Tafel: Der Begleiter der Einführung soll
+        // lesbar bleiben, während der Spieler tut, was er erklärt.
+        area.max.x = area.max.x.min(right_panel.response.rect.left());
+    }
     economy::chains_window(&ctx, area, sim, &mut state.chains_open, shown_planet);
     economy::flows_window(&ctx, area, sim, &mut state.flows_open, None);
     fleets::fleets_window(&ctx, area, sim, state, selection, actions);
@@ -282,7 +348,21 @@ pub fn in_game(
         pause_menu(root.ctx(), state, actions);
     }
     if state.help_open {
-        help_window(root.ctx(), &mut state.help_open, false);
+        let tutorial = &mut state.tutorial;
+        help_window_with(root.ctx(), &mut state.help_open, HelpTopic::Map, |ui| {
+            if tutorial.active && !tutorial.open {
+                ui.add_space(6.0);
+                if ui
+                    .button(RichText::new(crate::tutorial::SHOW).color(ACCENT))
+                    .on_hover_text(
+                        "Zeigt den Begleiter der Einführung wieder in der rechten Tafel.",
+                    )
+                    .clicked()
+                {
+                    tutorial.open = true;
+                }
+            }
+        });
     }
 }
 
@@ -1093,6 +1173,7 @@ pub fn truce_line(name: &str, days: u64) -> String {
 }
 
 fn pause_menu(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<UiAction>) {
+    let dir = SaveDir(state.saves.dir.clone());
     egui::Window::new("Menü")
         .collapsible(false)
         .resizable(false)
@@ -1103,14 +1184,35 @@ fn pause_menu(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<UiActi
                 if ui.button("Weiter").clicked() {
                     state.menu_open = false;
                 }
-                if ui.button("Speichern (F5)").clicked() {
-                    actions.push(UiAction::Session(SessionRequest::Save(quicksave_path())));
-                }
                 if ui
-                    .add_enabled(quicksave_path().is_file(), egui::Button::new("Laden (F9)"))
+                    .button(SAVE_MENU)
+                    .on_hover_text("Unter einem eigenen Namen speichern (F6).")
                     .clicked()
                 {
-                    actions.push(UiAction::Session(SessionRequest::Load(quicksave_path())));
+                    state.menu_open = false;
+                    state.saves.open_save();
+                }
+                if ui
+                    .add_enabled(
+                        !state.saves.entries().is_empty(),
+                        egui::Button::new(LOAD_MENU),
+                    )
+                    .on_hover_text("Einen Spielstand aus der Liste laden (F8).")
+                    .on_disabled_hover_text("Noch kein Spielstand vorhanden.")
+                    .clicked()
+                {
+                    state.menu_open = false;
+                    state.saves.open_load();
+                }
+                if ui.button(QUICKSAVE).clicked() {
+                    actions.push(UiAction::Session(SessionRequest::Save(dir.quick())));
+                }
+                if ui
+                    .add_enabled(state.saves.has_quicksave(), egui::Button::new(QUICKLOAD))
+                    .on_disabled_hover_text("Noch kein Schnellspeicher (F5).")
+                    .clicked()
+                {
+                    actions.push(UiAction::Session(SessionRequest::Load(dir.quick())));
                 }
                 if ui.button("Zum Hauptmenü").clicked() {
                     actions.push(UiAction::Session(SessionRequest::QuitToMenu));
@@ -1123,7 +1225,7 @@ fn pause_menu(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<UiActi
 }
 
 /// Tasten der Galaxiekarte.
-const MAP_KEYS: [(&str, &str); 11] = [
+pub const MAP_KEYS: [(&str, &str); 12] = [
     ("Linksklick", "System wählen"),
     ("Rechte/mittlere Maustaste ziehen", "Karte verschieben"),
     ("W A S D / Pfeile", "Karte verschieben"),
@@ -1134,6 +1236,7 @@ const MAP_KEYS: [(&str, &str); 11] = [
     ("F2", "Diplomatie"),
     ("F3", "Analyse"),
     ("F5 / F9", "Schnellspeichern / Schnellladen"),
+    ("F6 / F8", "Fenster „Speichern“ / „Laden“"),
     ("Esc", "Menü"),
 ];
 
@@ -1172,39 +1275,212 @@ pub const BATTLE_KEYS: [(&str, &str); 16] = [
     ("Esc", "Gefechtsübung verlassen (in der Partie: Menü)"),
 ];
 
-/// Hilfefenster. In der Schlachtansicht (`battle`) zeigt es deren Bedienung.
-pub fn help_window(ctx: &egui::Context, open: &mut bool, battle: bool) {
-    let keys: &[(&str, &str)] = if battle { &BATTLE_KEYS } else { &MAP_KEYS };
+/// Tasten der Orbitansicht.
+pub const ORBIT_KEYS: [(&str, &str); 10] = [
+    ("W A S D", "Kamera vor, zurück, seitwärts"),
+    ("E / Q", "Kamera steigen / sinken"),
+    ("Rechte Maustaste halten", "Umsehen"),
+    (
+        "M",
+        "Umsehen ein- und ausschalten, ohne die Maustaste zu halten",
+    ),
+    ("Umschalt links", "schneller fliegen"),
+    ("Mausrad", "Fluggeschwindigkeit ändern"),
+    ("U", "Übersicht: Welt und Flotte im Blick"),
+    (
+        "Leertaste, 1 – 6, + / −",
+        "Pause und Geschwindigkeit wie in der Partie",
+    ),
+    ("F5 / F9", "Schnellspeichern / Schnellladen"),
+    ("Esc", "Menü"),
+];
+
+/// Die fünf Phasen einer Belagerung, wie die Hilfe der Orbitansicht sie erklärt.
+pub const SIEGE_PHASES: [(&str, &str); 5] = [
+    (
+        "1 Anmarsch",
+        "Orbitalstationen halten den Orbit und das System offen; die Flotte muss sie erst \
+         niederkämpfen.",
+    ),
+    (
+        "2 Einschließung",
+        "Der Belagerer hält den Orbit. Die Garnison zehrt von ihren Vorräten.",
+    ),
+    (
+        "3 Beschuss",
+        "Feuer aus dem Orbit auf Schild, Geschütze und Bunker, gezielt oder flächig; \
+         schnell, aber es kostet Beute und Zusammenhalt.",
+    ),
+    (
+        "4 Bodenkrieg",
+        "Gelandete Truppen kämpfen Zone um Zone; die Kappen am Boden zeigen, wer welche \
+         Zone hält.",
+    ),
+    (
+        "5 Untergrund",
+        "Die Oberfläche ist verloren, Reguläre halten die Bunker. Feuer aus dem Orbit \
+         erreicht sie nicht mehr.",
+    ),
+];
+
+/// Wofür das Hilfefenster gerade gilt.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HelpTopic {
+    /// Galaxiekarte der Partie.
+    Map,
+    /// Schlachtansicht und Gefechtsübung.
+    Battle,
+    /// Orbitansicht einer Belagerung.
+    Orbit,
+}
+
+/// Breite des Hilfefensters; die Zeilen brechen darin um.
+const HELP_WIDTH: f32 = 560.0;
+
+fn help_line(ui: &mut egui::Ui, text: &str) {
+    ui.add(egui::Label::new(text).wrap());
+}
+
+/// Hilfefenster mit der Bedienung der Ansicht, in der es geöffnet wird. Es bleibt im
+/// Bild und rollt, wenn der Platz nicht reicht.
+pub fn help_window(ctx: &egui::Context, open: &mut bool, topic: HelpTopic) {
+    help_window_with(ctx, open, topic, |_| {});
+}
+
+/// Hilfefenster mit einem Zusatz am Ende, etwa dem Knopf, der die Einführung wieder zeigt.
+pub fn help_window_with(
+    ctx: &egui::Context,
+    open: &mut bool,
+    topic: HelpTopic,
+    extra: impl FnOnce(&mut egui::Ui),
+) {
+    let keys: &[(&str, &str)] = match topic {
+        HelpTopic::Map => &MAP_KEYS,
+        HelpTopic::Battle => &BATTLE_KEYS,
+        HelpTopic::Orbit => &ORBIT_KEYS,
+    };
+    // Unter der Kopfleiste jeder Ansicht (auf schmalen Fenstern zweizeilig).
+    let mut area = ctx.content_rect().shrink(4.0);
+    area.min.y += HELP_TOP;
+    let room = window_room(area);
     egui::Window::new("Hilfe")
         .open(open)
         .resizable(false)
+        .collapsible(false)
+        .constrain_to(area)
+        .default_pos(area.min + egui::vec2(8.0, 8.0))
+        .default_width(HELP_WIDTH.min(area.width() - 24.0))
+        // Ohne Vorgabe bliebe die Rollfläche bei der Standardhöhe eines Fensters stehen,
+        // auch wenn Platz für alles ist.
+        .default_height(room)
+        .max_height(room)
         .show(ctx, |ui| {
-            egui::Grid::new("hilfe")
+            ui.set_width(HELP_WIDTH.min(area.width() - 40.0));
+            egui::ScrollArea::vertical()
+                .id_salt("hilfe_rollen")
+                .max_height(room - 8.0)
+                .show(ui, |ui| {
+                    help_content(ui, keys, topic);
+                    extra(ui);
+                });
+        });
+}
+
+/// Abstand des Hilfefensters vom oberen Rand: Platz für die Kopfleiste.
+const HELP_TOP: f32 = 44.0;
+
+fn help_content(ui: &mut egui::Ui, keys: &[(&str, &str)], topic: HelpTopic) {
+    if topic == HelpTopic::Orbit {
+        ui.label(RichText::new("Orbitansicht").color(ACCENT).strong());
+    }
+    egui::Grid::new("hilfe")
+        .num_columns(2)
+        .striped(true)
+        .show(ui, |ui| {
+            for (keys, what) in keys {
+                ui.label(RichText::new(*keys).strong());
+                ui.add(egui::Label::new(*what).wrap());
+                ui.end_row();
+            }
+        });
+    ui.add_space(6.0);
+    match topic {
+        HelpTopic::Battle => {
+            help_line(
+                ui,
+                "Kleine Markierungen stehen für Schiffe, die aus der Ferne kaum zu \
+                         sehen sind: Dreieck = Jäger und Korvette, Raute = Fregatte, Pfeil = \
+                         Kreuzer, Sechseck = Schlachtschiff, Rechteck = Träger. Hohl = auf dem \
+                         Rückzug, grau = treibt, Kreuz = Wrack.",
+            );
+            help_line(
+                ui,
+                "Ein Klick auf ein Schiff zeigt Rumpf, Schild, Panzerung und jedes Modul.",
+            );
+        }
+        HelpTopic::Orbit => {
+            ui.label(RichText::new("Die fünf Phasen der Belagerung").color(ACCENT));
+            egui::Grid::new("hilfe_phasen")
                 .num_columns(2)
                 .striped(true)
                 .show(ui, |ui| {
-                    for (keys, what) in keys {
-                        ui.label(RichText::new(*keys).strong());
-                        ui.label(*what);
+                    for (phase, what) in SIEGE_PHASES {
+                        ui.label(RichText::new(phase).strong());
+                        ui.add(egui::Label::new(what).wrap());
                         ui.end_row();
                     }
                 });
             ui.add_space(6.0);
-            if battle {
-                ui.label("Kleine Markierungen stehen für Schiffe, die aus der Ferne kaum zu sehen sind:");
-                ui.label("Dreieck = Jäger und Korvette, Raute = Fregatte, Pfeil = Kreuzer,");
-                ui.label("Sechseck = Schlachtschiff, Rechteck = Träger. Hohl = auf dem Rückzug, grau = treibt,");
-                ui.label("Kreuz = Wrack.");
-                ui.label("Ein Klick auf ein Schiff zeigt Rumpf, Schild, Panzerung und jedes Modul.");
-            } else {
-                ui.label("Gelbe Routen sind Brücken zwischen Clustern, Rauten markieren Engpässe.");
-                ui.label("Ringe um ein System: gelb = unruhige Welt, orange = autonom, rot doppelt = blockiert.");
-                ui.label("Dreiecke sind Flotten. Roter Ring = im Gefecht, gelber Bogen = sammelt sich nach einem Abzug.");
-                ui.label("Ring aus fünf Abschnitten um ein System = Belagerung; so viele leuchten wie die Phase,");
-                ui.label("grau gestrichelt = sie ruht. Der Knopf am System öffnet das Fenster „Belagerung“.");
-                ui.label("Reiter „Besitz“ zeigt, warum eine Welt zum Reich hält oder nicht.");
-            }
-        });
+            help_line(
+                ui,
+                "Gezeigt wird die Belagerung der Simulation, Tag für Tag mit der Uhr \
+                         der Partie. Hält der Belagerer den Orbit nicht, ruht sie: Niemand \
+                         zehrt dann an Vorräten oder Garnison.",
+            );
+            help_line(
+                ui,
+                "Wer belagert oder belagert wird, gibt seine Befehle im kleinen \
+                         Fenster „Befehle“ unten rechts: Feuerstufe, Sturm, Landen, \
+                         Belagerung aufheben oder die Befehle der Garnison.",
+            );
+            help_line(
+                ui,
+                "„Zur Karte“ verlässt die Ansicht, „Belagerungsfenster“ öffnet auf \
+                         der Karte das Fenster „Belagerung“ bei dieser Welt.",
+            );
+        }
+        HelpTopic::Map => {
+            help_line(
+                ui,
+                "Gelbe Routen sind Brücken zwischen Clustern, Rauten markieren Engpässe.",
+            );
+            help_line(
+                ui,
+                "Ringe um ein System: gelb = unruhige Welt, orange = autonom, rot \
+                         doppelt = blockiert.",
+            );
+            help_line(
+                ui,
+                "Dreiecke sind Flotten. Roter Ring = im Gefecht, gelber Bogen = \
+                         sammelt sich nach einem Abzug.",
+            );
+            help_line(
+                ui,
+                "Ring aus fünf Abschnitten um ein System = Belagerung; so viele \
+                         leuchten wie die Phase, grau gestrichelt = sie ruht. Der Knopf am \
+                         System öffnet das Fenster „Belagerung“.",
+            );
+            help_line(
+                ui,
+                "Reiter „Besitz“ zeigt, warum eine Welt zum Reich hält oder nicht.",
+            );
+            help_line(
+                ui,
+                "Gespeichert wird im Menü (Esc) unter eigenem Namen, mit F5 in den \
+                         Schnellspeicher und einmal im Spieljahr von selbst.",
+            );
+        }
+    }
 }
 
 /// Wo der Hinweis steht: unten in der Mitte dessen, was Leisten und Tafeln frei lassen.
@@ -1310,7 +1586,7 @@ mod tests {
     fn main_menu_draws_without_a_window() {
         let mut state = UiState::default();
         let mut actions = Vec::new();
-        frame(|ui| main_menu(ui, &mut state, false, &mut actions));
+        frame(|ui| main_menu(ui, &mut state, &mut actions));
         assert!(
             actions.is_empty(),
             "ohne Eingabe darf nichts ausgelöst werden"

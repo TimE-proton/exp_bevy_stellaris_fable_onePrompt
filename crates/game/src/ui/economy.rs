@@ -1,6 +1,9 @@
 //! Wirtschaftstafeln: Markt mit Preisverlauf, Produktion, Produktionsketten, Warenflüsse.
 
 use super::UiState;
+
+/// Name der Ankreuzfelder des Preisdiagramms für Vorleseprogramme: „Im Diagramm: Gut“.
+pub const CHART: &str = "Im Diagramm";
 use super::format::{decimal, percent, population};
 use super::panels::{ACCENT, MUTED, SimRefs, color32};
 use bevy_egui::egui::{self, Color32, RichText};
@@ -71,8 +74,18 @@ pub fn market_tab(ui: &mut egui::Ui, sim: &SimRefs, state: &mut UiState, system:
                     ui.end_row();
                     for (index, good) in sim.data.goods.iter().enumerate() {
                         let ratio = market.price[index] / good.base_price;
+                        let shown = state.chart_goods[index];
+                        let name = format!("{CHART}: {}", good.name);
                         ui.checkbox(&mut state.chart_goods[index], "")
-                            .on_hover_text("Im Diagramm zeigen");
+                            .on_hover_text("Im Diagramm zeigen")
+                            .widget_info(|| {
+                                egui::WidgetInfo::selected(
+                                    egui::WidgetType::Checkbox,
+                                    true,
+                                    shown,
+                                    &name,
+                                )
+                            });
                         ui.label(&good.name);
                         ui.label(decimal(market.price[index], 1));
                         ui.label(RichText::new(percent(ratio as f32)).color(ratio_color(ratio)));

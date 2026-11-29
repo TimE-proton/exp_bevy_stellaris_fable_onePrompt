@@ -1397,7 +1397,11 @@ pub(super) fn draw_hud(
         layout.set_if_neq(drawn);
     }
     if ui_state.help_open {
-        panels::help_window(root.ctx(), &mut ui_state.help_open, true);
+        panels::help_window(
+            root.ctx(),
+            &mut ui_state.help_open,
+            panels::HelpTopic::Battle,
+        );
     }
     // Was die Kopfleiste belegt, gehört nicht der Szene.
     cover.record(&root);
@@ -2211,9 +2215,10 @@ mod tests {
         }
         let mut open = true;
         for _ in 0..6 {
-            screen.settle(|ui| panels::help_window(ui.ctx(), &mut open, true));
+            screen.settle(|ui| panels::help_window(ui.ctx(), &mut open, panels::HelpTopic::Battle));
         }
-        let help = screen.settle(|ui| panels::help_window(ui.ctx(), &mut open, true));
+        let help =
+            screen.settle(|ui| panels::help_window(ui.ctx(), &mut open, panels::HelpTopic::Battle));
         assert!(
             help.rects
                 .iter()
@@ -2392,7 +2397,8 @@ mod tests {
         // Die Hilfe erklärt das Zeichen.
         let mut open = true;
         let mut screen = Screen::new(1600.0, 900.0);
-        let help = screen.settle(|ui| panels::help_window(ui.ctx(), &mut open, true));
+        let help =
+            screen.settle(|ui| panels::help_window(ui.ctx(), &mut open, panels::HelpTopic::Battle));
         assert!(help.text("Kreuz = Wrack").is_some());
         // Die Tafeln zeichnen mit Wracks, ohne etwas auszulösen.
         let mut actions = Vec::new();
@@ -2467,7 +2473,7 @@ mod tests {
     #[test]
     fn help_draws_for_the_battle_view() {
         let mut open = true;
-        frame(|ui| panels::help_window(ui.ctx(), &mut open, true));
+        frame(|ui| panels::help_window(ui.ctx(), &mut open, panels::HelpTopic::Battle));
         assert!(open);
         // Jede Zeile der Hilfe hat eine Taste und eine Erklärung.
         for (keys, what) in panels::BATTLE_KEYS {

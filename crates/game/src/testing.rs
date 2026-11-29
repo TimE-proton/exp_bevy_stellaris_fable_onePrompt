@@ -70,6 +70,9 @@ impl TestGame {
         // Jedes Frame dauert gleich lang: Die Tests hängen nicht an der Uhr des Rechners.
         .insert_resource(TimeUpdateStrategy::ManualDuration(FRAME));
         crate::add_game(&mut app, data, args);
+        // Jedes Spiel der Tests speichert in sein eigenes Verzeichnis: Die Tests laufen
+        // nebeneinander und dürfen sich ihre Stände nicht überschreiben.
+        app.insert_resource(crate::saves::SaveDir(test_save_dir()));
         app.finish();
         app.cleanup();
         let mut game = Self { app };
@@ -81,6 +84,33 @@ impl TestGame {
         game.egui().enable_accesskit();
         game.frames(1);
         game
+    }
+
+    /// Verzeichnis, in das dieses Spiel speichert.
+    pub fn save_dir(&self) -> std::path::PathBuf {
+        self.resource::<crate::saves::SaveDir>().0.clone()
+    }
+
+    /// Tippt Text in das Eingabefeld, das gerade den Fokus hat.
+    pub fn type_text(&mut self, text: &str) {
+        let window = self.window();
+        for sign in text.chars() {
+            let key = Key::Character(sign.to_string().into());
+            for state in [ButtonState::Pressed, ButtonState::Released] {
+                self.input(KeyboardInput {
+                    key_code: KeyCode::Unidentified(
+                        bevy::input::keyboard::NativeKeyCode::Unidentified,
+                    ),
+                    logical_key: key.clone(),
+                    state,
+                    text: (state == ButtonState::Pressed).then(|| sign.to_string().into()),
+                    repeat: false,
+                    window,
+                });
+                self.frames(1);
+            }
+        }
+        self.frames(1);
     }
 
     pub fn frames(&mut self, count: usize) {
@@ -405,6 +435,26 @@ impl TestGame {
                 .flatten()
         })
     }
+}
+
+impl Drop for TestGame {
+    fn drop(&mut self) {
+        // Was das Spiel gespeichert hat, räumt es wieder ab.
+        if let Some(dir) = self.app.world().get_resource::<crate::saves::SaveDir>() {
+            let _ = std::fs::remove_dir_all(&dir.0);
+        }
+    }
+}
+
+/// Ein Verzeichnis für die Stände eines Testspiels, das sonst niemand nutzt.
+fn test_save_dir() -> std::path::PathBuf {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(0);
+    std::env::temp_dir().join(format!(
+        "konfluenz_test_{}_staende_{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ))
 }
 
 /// Größe der Galaxie, die ein Seed ergibt: Systeme und Planeten.

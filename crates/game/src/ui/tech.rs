@@ -202,11 +202,17 @@ pub fn tech_window(
                 ui.selectable_value(&mut state.tech_tab, TechTab::Others, TAB_OTHERS);
             });
             ui.separator();
-            // In kleinen Fenstern rollt der Inhalt, statt über den Rand zu ragen.
+            // In kleinen Fenstern rollt der Inhalt, statt über den Rand zu ragen. Maß ist der
+            // Platz, den das Fenster hat (links des Begleiters der Einführung nur ein Teil des
+            // Bildschirms), nicht der ganze Bildschirm: Sonst schneidet der Rand die letzte
+            // Spalte ab, statt dass sie sich hereinrollen lässt.
+            // Feste Leisten statt schwebender: Dass rechts noch eine Spalte wartet, soll man
+            // sehen, ohne erst mit der Maus darüberzufahren.
+            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
             egui::ScrollArea::both()
                 .id_salt("forschung")
-                .max_width((screen.width() - 40.0).max(240.0))
-                .max_height((screen.height() - 150.0).max(200.0))
+                .max_width((area.width() - 40.0).max(240.0))
+                .max_height((area.height() - 110.0).max(200.0))
                 .show(ui, |ui| match state.tech_tab {
                     TechTab::Own => own_research(ui, sim, player, state, actions),
                     TechTab::Others => estimates(ui, sim, player),

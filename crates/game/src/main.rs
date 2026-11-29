@@ -8,6 +8,7 @@ mod map;
 mod pointer;
 #[cfg(test)]
 mod readme;
+mod saves;
 mod selftest;
 mod session;
 mod siege_markers;
@@ -16,6 +17,7 @@ mod state;
 mod testing;
 mod time_control;
 mod traffic;
+mod tutorial;
 mod ui;
 #[cfg(test)]
 mod walkthrough;
@@ -82,6 +84,7 @@ fn add_game(app: &mut App, data: sim::GameData, args: args::Args) {
             time_control::TimeControlPlugin,
             pointer::PointerPlugin,
             session::SessionPlugin,
+            saves::SavesPlugin,
             map::GalaxyViewPlugin,
             traffic::TrafficPlugin,
             history::HistoryPlugin,
@@ -90,5 +93,6 @@ fn add_game(app: &mut App, data: sim::GameData, args: args::Args) {
             siege_markers::SiegeMarkersPlugin,
             endings::EndingsPlugin,
             selftest::SelftestPlugin,
+            tutorial::TutorialPlugin,
         ));
 }
