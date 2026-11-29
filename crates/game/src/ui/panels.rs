@@ -176,6 +176,23 @@ pub fn main_menu(root: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<UiA
                 ui.label(RichText::new("Es kann nur eine Gemeinschaft geben.").italics());
                 ui.add_space(18.0);
             });
+            ui.vertical_centered_justified(|ui| {
+                if ui
+                    .add(egui::Button::new(
+                        RichText::new(crate::tutorial::TITLE).size(18.0),
+                    ))
+                    .on_hover_text(
+                        "Eine echte Partie mit ruhigem Start. Ein Begleiter führt in elf kurzen \
+                         Schritten durch Karte, Markt, Forschung, Flotten, Diplomatie und \
+                         Endspiel.",
+                    )
+                    .clicked()
+                {
+                    actions.push(UiAction::Session(SessionRequest::Tutorial));
+                }
+            });
+            ui.small("Für den Anfang: eine ruhige Partie mit Begleiter.");
+            ui.add_space(12.0);
             ui.horizontal(|ui| {
                 ui.label("Seed");
                 ui.add(egui::TextEdit::singleline(&mut state.seed_text).desired_width(140.0));
@@ -281,7 +298,21 @@ pub fn in_game(
         .default_size(290.0)
         // Breit genug für lange Namen neben dem Stand der Beziehung („untersteht“).
         .size_range(220.0..=460.0)
-        .show(root, |ui| polities_panel(ui, sim, &mut state.end, actions));
+        .show(root, |ui| {
+            if state.tutorial.shown() {
+                // Der Begleiter der Einführung steht unten in der Tafel und deckt nichts von
+                // der Karte ab; die Gemeinschaften darüber rollen, wenn der Platz knapp wird.
+                egui::Panel::bottom("einfuehrung")
+                    .resizable(false)
+                    .show(ui, |ui| crate::tutorial::guide(ui, &mut state.tutorial));
+                egui::ScrollArea::vertical()
+                    .id_salt("gemeinschaften_rollen")
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| polities_panel(ui, sim, &mut state.end, actions));
+            } else {
+                polities_panel(ui, sim, &mut state.end, actions);
+            }
+        });
 
     let ctx = root.ctx().clone();
     battle_markers(&ctx, root.available_rect_before_wrap(), markers, actions);
@@ -307,7 +338,19 @@ pub fn in_game(
         pause_menu(root.ctx(), state, actions);
     }
     if state.help_open {
-        help_window(root.ctx(), &mut state.help_open, HelpTopic::Map);
+        let tutorial = &mut state.tutorial;
+        help_window_with(root.ctx(), &mut state.help_open, HelpTopic::Map, |ui| {
+            if tutorial.active && !tutorial.open {
+                ui.add_space(6.0);
+                if ui
+                    .button(RichText::new(crate::tutorial::SHOW).color(ACCENT))
+                    .on_hover_text("Zeigt den Begleiter der Einführung wieder in der rechten Tafel.")
+                    .clicked()
+                {
+                    tutorial.open = true;
+                }
+            }
+        });
     }
 }
 
@@ -1289,6 +1332,16 @@ fn help_line(ui: &mut egui::Ui, text: &str) {
 /// Hilfefenster mit der Bedienung der Ansicht, in der es geöffnet wird. Es bleibt im
 /// Bild und rollt, wenn der Platz nicht reicht.
 pub fn help_window(ctx: &egui::Context, open: &mut bool, topic: HelpTopic) {
+    help_window_with(ctx, open, topic, |_| {});
+}
+
+/// Hilfefenster mit einem Zusatz am Ende, etwa dem Knopf, der die Einführung wieder zeigt.
+pub fn help_window_with(
+    ctx: &egui::Context,
+    open: &mut bool,
+    topic: HelpTopic,
+    extra: impl FnOnce(&mut egui::Ui),
+) {
     let keys: &[(&str, &str)] = match topic {
         HelpTopic::Map => &MAP_KEYS,
         HelpTopic::Battle => &BATTLE_KEYS,
@@ -1314,7 +1367,10 @@ pub fn help_window(ctx: &egui::Context, open: &mut bool, topic: HelpTopic) {
             egui::ScrollArea::vertical()
                 .id_salt("hilfe_rollen")
                 .max_height(room - 8.0)
-                .show(ui, |ui| help_content(ui, keys, topic));
+                .show(ui, |ui| {
+                    help_content(ui, keys, topic);
+                    extra(ui);
+                });
         });
 }
 

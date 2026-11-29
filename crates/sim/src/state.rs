@@ -303,6 +303,9 @@ pub struct SaveMeta {
     pub saved_at: u64,
     /// Ausgang der Partie, wenn sie entschieden ist („Metamorphose“, „Auslöschung“).
     pub ending: Option<String>,
+    /// Fortschritt der Einführung, wenn der Stand aus ihr stammt: je Schritt ein Zeichen.
+    /// Gehört allein der Oberfläche; der Kern deutet es nicht.
+    pub tutorial: Option<String>,
 }
 
 impl SaveMeta {
@@ -331,6 +334,7 @@ impl SaveMeta {
                 .endgame
                 .outcome
                 .map(|outcome| outcome.ending.label().to_string()),
+            tutorial: None,
         }
     }
 

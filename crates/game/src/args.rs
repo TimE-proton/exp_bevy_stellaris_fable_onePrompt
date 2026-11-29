@@ -10,6 +10,7 @@ Aufruf: game [Optionen]
 
   --seed N            Sofort eine neue Partie mit diesem Seed starten (ohne Hauptmenü)
   --load DATEI        Sofort diesen Spielstand laden
+  --tutorial          Sofort die Einführung starten (fester Seed, mit Begleiter)
   --practice          Sofort eine Gefechtsübung starten; --seed wählt dann ihren Verlauf
   --fleet-a LISTE     Flotte des blauen Verbands, z. B. speer:4,waechter:6
   --fleet-b LISTE     Flotte des roten Verbands
@@ -38,6 +39,8 @@ pub struct Args {
     pub screenshot: Option<PathBuf>,
     /// Gefechtsübung statt Partie.
     pub practice: bool,
+    /// Einführung statt Hauptmenü.
+    pub tutorial: bool,
     pub fleet_a: Option<String>,
     pub fleet_b: Option<String>,
     pub lineup: bool,
@@ -62,6 +65,7 @@ impl Args {
                 "--data-dir" => parsed.data_dir = Some(PathBuf::from(value("--data-dir")?)),
                 "--screenshot" => parsed.screenshot = Some(PathBuf::from(value("--screenshot")?)),
                 "--practice" => parsed.practice = true,
+                "--tutorial" => parsed.tutorial = true,
                 "--fleet-a" => parsed.fleet_a = Some(value("--fleet-a")?),
                 "--fleet-b" => parsed.fleet_b = Some(value("--fleet-b")?),
                 "--lineup" => parsed.lineup = true,
@@ -78,6 +82,20 @@ impl Args {
                 }
                 "--help" | "-h" => parsed.help = true,
                 other => return Err(format!("Unbekannte Option `{other}`")),
+            }
+        }
+        if parsed.tutorial {
+            for (given, name) in [
+                (parsed.practice, "--practice"),
+                (parsed.load.is_some(), "--load"),
+                (parsed.seed.is_some(), "--seed"),
+            ] {
+                if given {
+                    return Err(format!(
+                        "--tutorial und {name} schließen einander aus (die Einführung hat \
+                         ihren eigenen Seed)"
+                    ));
+                }
             }
         }
         if !parsed.practice {

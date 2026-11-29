@@ -27,6 +27,8 @@ pub const BAR_TITLE: &str = "Endspiel";
 pub const LOOK_ON: &str = "Weiter ansehen";
 pub const TO_MENU: &str = "Hauptmenü";
 pub const SHOW_END: &str = "Endbild zeigen";
+/// Knopf der Leiste und Titel des Fensters, das die beiden Enden erklärt.
+pub const ENDINGS: &str = "Die zwei Enden";
 /// Was der Spieler liest, wenn er nach dem Ende noch einen Befehl gibt.
 pub const ENDED_COMMANDS: &str = "Die Partie ist entschieden: Befehle gelten nicht mehr.";
 /// Erklärung beider Enden, als Schwebetext der Leiste.
@@ -64,6 +66,8 @@ pub struct EndUi {
     pub open: bool,
     /// Tag des Ausgangs, zu dem das Endbild schon von selbst erschienen ist.
     shown_for: Option<u64>,
+    /// Steht die Erklärung „Die zwei Enden“?
+    pub endings_open: bool,
 }
 
 impl EndUi {
@@ -287,9 +291,42 @@ fn balanced_text(ui: &mut egui::Ui, text: String, size: f32, color: Color32, max
 }
 
 /// Die Endspiel-Leiste: kompakt, oben in der Tafel „Gemeinschaften“.
+/// Fenster „Die zwei Enden“: dieselbe Erklärung wie der Schwebetext der Leiste, zum Lesen
+/// ohne die Maus still zu halten. Es steht links neben der rechten Tafel.
+fn endings_window(ctx: &egui::Context, open: &mut bool) {
+    let screen = ctx.content_rect();
+    egui::Window::new(ENDINGS)
+        .open(open)
+        .collapsible(false)
+        .resizable(false)
+        .pivot(egui::Align2::RIGHT_TOP)
+        .default_pos([screen.right() - 300.0, screen.top() + 48.0])
+        .constrain_to(screen)
+        .default_width(380.0)
+        .show(ctx, |ui| {
+            ui.set_width(380.0);
+            for (index, paragraph) in ENDINGS_HINT.split("\n\n").enumerate() {
+                let text = match index {
+                    1 => RichText::new(paragraph).color(METAMORPHOSIS_COLOR),
+                    2 => RichText::new(paragraph).color(EXTINCTION_COLOR),
+                    _ => RichText::new(paragraph),
+                };
+                ui.add(egui::Label::new(text).wrap());
+                ui.add_space(4.0);
+            }
+        });
+}
+
 pub fn bar(ui: &mut egui::Ui, sim: &SimRefs, end: &mut EndUi) {
     let header = ui.horizontal(|ui| {
         ui.label(RichText::new(BAR_TITLE).strong());
+        if ui
+            .small_button(detail(ENDINGS))
+            .on_hover_text("Erklärt, wie eine Partie endet.")
+            .clicked()
+        {
+            end.endings_open = !end.endings_open;
+        }
         if let Some(outcome) = &sim.endgame.outcome {
             ui.label(
                 RichText::new(format!(
@@ -303,6 +340,7 @@ pub fn bar(ui: &mut egui::Ui, sim: &SimRefs, end: &mut EndUi) {
         }
     });
     header.response.on_hover_text(ENDINGS_HINT);
+    endings_window(ui.ctx(), &mut end.endings_open);
     if let Some(outcome) = &sim.endgame.outcome {
         ui.add(egui::Label::new(detail(survivor_line(sim, outcome)).color(MUTED)).wrap());
         if ui

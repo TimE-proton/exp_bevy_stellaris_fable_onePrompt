@@ -4,7 +4,7 @@
 pub(crate) mod analysis;
 pub(crate) mod budget;
 pub(crate) mod diplomacy;
-mod economy;
+pub(crate) mod economy;
 pub(crate) mod endgame;
 mod finance;
 pub(crate) mod fleets;
@@ -132,6 +132,8 @@ pub struct UiState {
     pub player_fate: PlayerFate,
     /// Fenster „Speichern“ und „Laden“.
     pub saves: saves::SavesUi,
+    /// Fortschritt der Einführung, wenn diese Partie eine ist.
+    pub tutorial: crate::tutorial::TutorialUi,
 }
 
 impl UiState {
@@ -155,6 +157,8 @@ impl UiState {
         self.diplomacy.forget_game();
         self.end.forget_game();
         self.saves.forget_game();
+        // Eine Einführung gilt nur ihrer Partie; ein geladener Stand bringt seine mit.
+        self.tutorial = crate::tutorial::TutorialUi::default();
     }
 }
 
@@ -192,6 +196,7 @@ impl Default for UiState {
             end: endgame::EndUi::default(),
             player_fate: PlayerFate::default(),
             saves: saves::SavesUi::default(),
+            tutorial: crate::tutorial::TutorialUi::default(),
         }
     }
 }
@@ -511,6 +516,7 @@ fn draw_ui(
                 if let (Some(queue), Some(sim)) = (queue.as_mut(), sim.as_ref())
                     && let Some(player) = sim.config.player
                 {
+                    ui_state.tutorial.note_command(&command);
                     queue.push(player, CommandSource::Player, command);
                     if speed.paused {
                         // Ein Befehl gilt erst mit dem nächsten Takt. Steht die Zeit, sähe

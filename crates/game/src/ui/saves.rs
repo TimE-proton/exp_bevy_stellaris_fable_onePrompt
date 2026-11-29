@@ -163,8 +163,13 @@ pub fn entry_line(entry: &SaveEntry) -> String {
         .as_ref()
         .map(|ending| format!(" · entschieden: {ending}"))
         .unwrap_or_default();
+    let tutorial = if meta.tutorial.is_some() {
+        " · Einführung"
+    } else {
+        ""
+    };
     format!(
-        "{community} · {}{years}{ending} · Seed {} · {saved}",
+        "{community} · {}{years}{ending}{tutorial} · Seed {} · {saved}",
         meta.date(),
         meta.seed
     )

@@ -16,6 +16,8 @@ pub enum SessionRequest {
     NewGame {
         seed: u64,
     },
+    /// Neue Partie mit dem Seed der Einführung und ihrem Begleiter.
+    Tutorial,
     /// Speichert unter dem Namen, der zur Art des Stands gehört (Schnellspeicher,
     /// Automatisch, sonst der Dateiname).
     Save(PathBuf),
@@ -75,6 +77,8 @@ struct PendingSession {
     saved_tick: Option<u64>,
     /// Was der Spieler erfährt, sobald die Partie steht.
     notice: Notice,
+    /// Fortschritt einer Einführung, die mit der Partie beginnt oder weitergeht.
+    tutorial: Option<String>,
 }
 
 pub struct SessionPlugin;
@@ -124,6 +128,9 @@ fn install_session(world: &mut World) {
     pending.state.install(world);
     world.resource_mut::<SessionEpoch>().0 += 1;
     world.insert_resource(pending.notice);
+    if let Some(marks) = pending.tutorial {
+        world.insert_resource(crate::tutorial::TutorialStart(marks));
+    }
 }
 
 /// `--seed` und `--load` überspringen das Hauptmenü, aber nur beim Programmstart.
@@ -132,7 +139,9 @@ fn start_from_args(mut args: ResMut<Args>, mut requests: MessageWriter<SessionRe
         // Mit `--practice` gehört der Seed der Gefechtsübung, nicht einer Partie.
         return;
     }
-    if let Some(path) = args.load.take() {
+    if std::mem::take(&mut args.tutorial) {
+        requests.write(SessionRequest::Tutorial);
+    } else if let Some(path) = args.load.take() {
         requests.write(SessionRequest::Load(path));
     } else if let Some(seed) = args.seed.take() {
         requests.write(SessionRequest::NewGame { seed });
@@ -232,16 +241,17 @@ fn handle_requests(world: &mut World) {
     for request in requests {
         match request {
             SessionRequest::NewGame { seed } => {
-                // Der Mensch führt immer die erste Gemeinschaft; welche Vorlage und welche
-                // Lage sie bekommt, entscheidet der Seed.
-                let config = SimConfig {
-                    seed,
-                    player: Some(PolityId(0)),
-                };
-                let state = SimState::generate(world.resource::<sim::GameData>(), config);
                 let mut notice = Notice::default();
                 notice.info(format!("Neue Partie, Seed {seed}"));
-                enter_game(world, state, None, notice);
+                let state = new_state(world, seed);
+                enter_game(world, state, None, notice, None);
+            }
+            SessionRequest::Tutorial => {
+                let mut notice = Notice::default();
+                notice.info("Einführung: Der Begleiter steht rechts unten.");
+                let state = new_state(world, crate::tutorial::SEED);
+                let marks = crate::tutorial::TutorialUi::fresh().marks_text();
+                enter_game(world, state, None, notice, marks);
             }
             SessionRequest::Save(path) => {
                 let name = SaveKind::of(&path).default_name(&path);
@@ -270,7 +280,12 @@ fn handle_requests(world: &mut World) {
                         );
                     }
                     let tick = save.state.clock.tick;
-                    enter_game(world, save.state, Some(tick), notice);
+                    // Ein Stand aus der Einführung bringt ihren Fortschritt mit.
+                    let tutorial = sim::state::SaveHeader::read(&path)
+                        .ok()
+                        .and_then(|header| header.meta)
+                        .and_then(|meta| meta.tutorial);
+                    enter_game(world, save.state, Some(tick), notice, tutorial);
                 }
                 // Die laufende Partie bleibt, wie sie ist.
                 Err(error) => world
@@ -291,12 +306,23 @@ fn handle_requests(world: &mut World) {
     }
 }
 
+/// Eine neue Partie zu diesem Seed. Der Mensch führt immer die erste Gemeinschaft; welche
+/// Vorlage und welche Lage sie bekommt, entscheidet der Seed.
+fn new_state(world: &World, seed: u64) -> SimState {
+    let config = SimConfig {
+        seed,
+        player: Some(PolityId(0)),
+    };
+    SimState::generate(world.resource::<sim::GameData>(), config)
+}
+
 /// Speichert die Partie, die auf dem Bildschirm steht, auch wenn im selben Frame schon
 /// eine andere bereitliegt.
 fn save(world: &mut World, path: &Path, name: String) {
     let kind = SaveKind::of(path);
     let result = SaveGame::capture(world).and_then(|save| {
-        let meta = SaveMeta::describe(&save.state, name.clone(), crate::saves::now());
+        let mut meta = SaveMeta::describe(&save.state, name.clone(), crate::saves::now());
+        meta.tutorial = world.resource::<crate::ui::UiState>().tutorial.marks_text();
         save.write_with(&meta, path)?;
         Ok(save.state.clock.tick)
     });
@@ -326,11 +352,18 @@ fn stop_time(world: &mut World) {
 /// Legt eine Partie bereit und verlangt den Wechsel in sie. Eingesetzt wird sie erst mit
 /// dem Zustandswechsel zu Beginn des nächsten Frames (`install_session`); bis dahin läuft,
 /// was auf dem Bildschirm steht, unverändert zu Ende.
-fn enter_game(world: &mut World, state: SimState, saved_tick: Option<u64>, notice: Notice) {
+fn enter_game(
+    world: &mut World,
+    state: SimState,
+    saved_tick: Option<u64>,
+    notice: Notice,
+    tutorial: Option<String>,
+) {
     world.insert_resource(PendingSession {
         state,
         saved_tick,
         notice,
+        tutorial,
     });
     // Jede Partie beginnt pausiert: erst umsehen, dann die Zeit laufen lassen. Die Zeit
     // steht ab sofort, damit die neue Partie nicht schon Takte rechnet, bevor der Spieler
