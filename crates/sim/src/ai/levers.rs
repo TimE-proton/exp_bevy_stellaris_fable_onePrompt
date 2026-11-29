@@ -23,6 +23,50 @@ use crate::tech::PolityResearch;
 pub struct Hand<'a> {
     queue: &'a mut CommandQueue,
     polity: PolityId,
+    /// Karte für Marschbefehle bei geschlossenen Grenzen ([`Hand::with_map`]).
+    map: Option<Map<'a>>,
+}
+
+/// Was die Hand braucht, um einen Marschbefehl so zu prüfen wie der Kern: Galaxie,
+/// Diplomatie und je System, ob die Flotten der Gemeinschaft es betreten dürfen.
+struct Map<'a> {
+    galaxy: &'a Galaxy,
+    diplomacy: &'a Diplomacy,
+    open: Vec<bool>,
+}
+
+impl Map<'_> {
+    /// Nähme der Kern den Marschbefehl an ([`crate::command`], `MoveFleet`)? Das Ziel muss
+    /// betretbar sein, und ein Weg dorthin darf nur offenes Gebiet berühren; wer in einem
+    /// System steht, das ihm nicht mehr offensteht, darf durch das Gebiet desselben
+    /// Besitzers hinaus.
+    fn admits(&self, fleet: &Fleet, to: SystemId) -> bool {
+        let galaxy = self.galaxy;
+        let (Some(_), Some(open_here)) = (
+            galaxy.systems.get(to.index()),
+            self.open.get(fleet.system.index()).copied(),
+        ) else {
+            return false;
+        };
+        let leaving = !open_here;
+        let here_owner = galaxy.system_owner(fleet.system);
+        if let Some(owner) = galaxy.system_owner(to)
+            && !self.diplomacy.may_enter(fleet.owner, Some(owner))
+            && !(leaving && Some(owner) == here_owner && to == fleet.system)
+        {
+            return false;
+        }
+        let passable = |system: SystemId| {
+            self.open[system.index()]
+                || (leaving && here_owner.is_some() && galaxy.system_owner(system) == here_owner)
+        };
+        let from = if fleet.is_docked() {
+            fleet.system
+        } else {
+            fleet.route[0]
+        };
+        from == to || galaxy.shortest_path(from, to, passable).is_some()
+    }
 }
 
 /// Ziel eines Marschbefehls, den eine Flotte gerade ausführt; sonst das System, in dem
@@ -108,7 +152,35 @@ pub fn free_yards(
 
 impl<'a> Hand<'a> {
     pub fn new(queue: &'a mut CommandQueue, polity: PolityId) -> Self {
-        Self { queue, polity }
+        Self {
+            queue,
+            polity,
+            map: None,
+        }
+    }
+
+    /// Bei geschlossenen Grenzen prüft die Hand jeden Marschbefehl wie der Kern und
+    /// erteilt keinen, den er ablehnte.
+    pub fn with_map(
+        mut self,
+        galaxy: &'a Galaxy,
+        diplomacy: &'a Diplomacy,
+        data: &GameData,
+    ) -> Self {
+        if data.diplomacy.levers.closed_borders {
+            self.map = Some(Map {
+                galaxy,
+                diplomacy,
+                open: diplomacy.access_map(galaxy, data, self.polity),
+            });
+        }
+        self
+    }
+
+    /// Nähme der Kern einen Marschbefehl dieser Flotte nach `to` an? Ohne Karte (offene
+    /// Grenzen) immer.
+    pub fn may_move(&self, fleet: &Fleet, to: SystemId) -> bool {
+        self.map.as_ref().is_none_or(|map| map.admits(fleet, to))
     }
 
     fn issue(&mut self, command: SimCommand) -> bool {
@@ -119,7 +191,7 @@ impl<'a> Hand<'a> {
     /// Schickt eine Flotte in ein System, wenn sie nicht schon dort liegt oder dorthin
     /// unterwegs ist. Wer kämpft oder sich sammelt, nimmt keinen Marschbefehl an.
     pub fn move_fleet(&mut self, fleet: &Fleet, to: SystemId) -> bool {
-        if !fleet.is_ready() || destination(fleet) == to {
+        if !fleet.is_ready() || destination(fleet) == to || !self.may_move(fleet, to) {
             return false;
         }
         self.issue(SimCommand::MoveFleet {
@@ -140,7 +212,8 @@ impl<'a> Hand<'a> {
         avoid: impl Fn(SystemId) -> bool,
     ) -> bool {
         let from = fleet.route.first().copied().unwrap_or(fleet.system);
-        let step = waypoint(galaxy, open, from, to, avoid);
+        let roads = super::military::roads_from(galaxy, open, fleet.system);
+        let step = waypoint(galaxy, &roads, from, to, avoid);
         self.move_fleet(fleet, step)
     }
 
@@ -333,5 +406,87 @@ impl<'a> Hand<'a> {
             return false;
         }
         self.issue(SimCommand::SetResearchTarget { tech })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ai::military::roads_from;
+    use crate::ids::FleetId;
+    use crate::siege::orbit::testing::{FOE, ME, Scene};
+
+    /// Ein System, das (nach der Mehrheit seiner Bevölkerung) der Gemeinschaft gehört.
+    fn system_of(scene: &Scene, polity: PolityId) -> SystemId {
+        let seat = scene.state.polities.get(polity).capital.unwrap();
+        scene.state.galaxy.planet(seat).system
+    }
+
+    #[test]
+    fn a_waypoint_goes_around_avoided_systems_where_a_detour_exists() {
+        let scene = Scene::new();
+        let galaxy = &scene.state.galaxy;
+        let open = vec![true; galaxy.systems.len()];
+        let (from, to) = (system_of(&scene, ME), system_of(&scene, FOE));
+        let direct = galaxy.shortest_path(from, to, |_| true).unwrap();
+        assert!(direct.len() >= 3, "{direct:?}");
+        // Nichts zu meiden: das Ziel selbst.
+        assert_eq!(waypoint(galaxy, &open, from, to, |_| false), to);
+        // Ein Gegner steht auf dem kürzesten Weg: Das Etappenziel liegt auf einem Weg,
+        // der ihn umgeht, und der Marschbefehl dorthin berührt ihn nicht.
+        let blocked = direct[1];
+        let step = waypoint(galaxy, &open, from, to, |system| system == blocked);
+        if galaxy
+            .shortest_path(from, to, |system| system != blocked)
+            .is_some()
+        {
+            let route = galaxy.shortest_path(from, step, |_| true).unwrap();
+            assert!(!route.contains(&blocked), "{route:?}");
+        } else {
+            assert_eq!(step, to);
+        }
+        // Das Ziel selbst wird nie gemieden.
+        assert_eq!(waypoint(galaxy, &open, from, to, |system| system == to), to);
+    }
+
+    #[test]
+    fn with_closed_borders_the_hand_issues_only_moves_the_core_would_accept() {
+        let mut scene = Scene::new();
+        let (home, foe) = (system_of(&scene, ME), system_of(&scene, FOE));
+        let third = system_of(&scene, PolityId(2));
+        scene.place(0, home);
+        let state = &scene.state;
+        let fleet = state.fleets.get(FleetId(0)).unwrap();
+        let mut queue = CommandQueue::default();
+        // Offene Grenzen: Die Hand prüft nichts.
+        let hand = Hand::new(&mut queue, ME).with_map(&state.galaxy, &state.diplomacy, &scene.data);
+        assert!(hand.may_move(fleet, third) && hand.may_move(fleet, foe));
+        // Geschlossene Grenzen: Ins Gebiet des Kriegsgegners darf die Flotte, in das einer
+        // dritten Gemeinschaft ohne Durchfahrt nicht; der Befehl unterbleibt.
+        let mut closed = scene.data.clone();
+        closed.diplomacy.levers.closed_borders = true;
+        let mut hand = Hand::new(&mut queue, ME).with_map(&state.galaxy, &state.diplomacy, &closed);
+        assert!(!state.diplomacy.may_enter(ME, Some(PolityId(2))));
+        assert!(!hand.may_move(fleet, third));
+        assert!(!hand.move_fleet(fleet, third));
+        assert!(hand.may_move(fleet, home));
+        let open = state.diplomacy.access_map(&state.galaxy, &closed, ME);
+        let reachable = state
+            .galaxy
+            .shortest_path(home, foe, |system| open[system.index()])
+            .is_some();
+        assert_eq!(hand.may_move(fleet, foe), reachable);
+        assert!(queue.pending.is_empty());
+        // Wer in einem System steht, das ihm nicht offensteht, darf durch das Gebiet
+        // desselben Besitzers hinaus.
+        assert!(!open[third.index()]);
+        let roads = roads_from(&state.galaxy, &open, third);
+        assert!(roads[third.index()]);
+        assert!(state.galaxy.systems.iter().all(|system| {
+            roads[system.index()]
+                == (open[system.index()]
+                    || state.galaxy.system_owner(system.id) == Some(PolityId(2)))
+        }));
+        assert_eq!(roads_from(&state.galaxy, &open, home), open);
     }
 }

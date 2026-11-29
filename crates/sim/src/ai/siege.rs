@@ -768,9 +768,10 @@ fn last_port(
     system: SystemId,
 ) -> Option<SystemId> {
     let open = sit.diplomacy.access_map(sit.galaxy, sit.data, id);
+    let roads = super::military::roads_from(sit.galaxy, &open, system);
     let (lengths, _) = sit
         .galaxy
-        .distances_from(system, |system| open[system.index()]);
+        .distances_from(system, |system| roads[system.index()]);
     bases
         .iter()
         .copied()
@@ -875,7 +876,7 @@ pub fn lead_sieges(
         let character = disposition(sit.seed, id);
         let profile = ai.minds.profile(sit.data, id);
         let ruthless = (profile.grab * (1.0 - profile.honor)).clamp(0.0, 1.0) as f64;
-        let mut hand = Hand::new(queue, id);
+        let mut hand = Hand::new(queue, id).with_map(sit.galaxy, sit.diplomacy, sit.data);
         defend_besieged(sit, &mut hand, id, &character);
         if mode != MilitaryMode::Active {
             continue;
@@ -1650,7 +1651,7 @@ pub fn plan_defenses(
             plan.defense_over_months = over_months;
             *ai.plan_mut(id) = plan;
         }
-        let mut hand = Hand::new(queue, id);
+        let mut hand = Hand::new(queue, id).with_map(sit.galaxy, sit.diplomacy, sit.data);
         for (planet, wanted) in plans_at(scale, dismantle) {
             if ai.defense_hold.contains(&planet) || sit.sieges.siege(planet).is_some() {
                 continue;
@@ -2000,7 +2001,7 @@ mod tests {
             decide(&data, &card, &stranded).withdraw,
             Some(Withdraw::Hopeless)
         );
-        assert!((days_on_station(&data, 0.5, 0.25) - 0.2 / per_day).abs() < 1e-9);
+        assert!((days_on_station(&data, 0.5, 0.25) - (0.25 - FUEL_RESERVE) / per_day).abs() < 1e-9);
 
         // Für keinen Weg reicht der Rest im Tank, ein voller Tank aber reichte: auftanken.
         let mut low = card.clone();
@@ -2682,6 +2683,154 @@ mod tests {
         let plan = ai.plan(ME);
         assert_eq!(plan.campaign, None);
         assert!(!plan.spurned.contains_key(&target));
+    }
+
+    /// Gibt der Gemeinschaft 0 eine unbesiedelte Welt in einem freien System neben dem
+    /// belagerten: einen eigenen Hafen nahe am Ziel.
+    fn outpost_next_to_target(scene: &mut Scene) {
+        let galaxy = &scene.state.galaxy;
+        let near = galaxy
+            .neighbors(scene.system)
+            .iter()
+            .find_map(|neighbor| {
+                let mut worlds = galaxy.planets_in(neighbor.system);
+                let first = galaxy
+                    .planets_in(neighbor.system)
+                    .next()
+                    .map(|planet| planet.id);
+                first.filter(|_| worlds.all(|planet| planet.owner.is_none()))
+            })
+            .expect("ein freies System neben dem Ziel");
+        scene.state.galaxy.planet_mut(near).owner = Some(ME);
+        scene.state.galaxy.rebuild_index();
+    }
+
+    #[test]
+    fn a_muster_waits_while_the_odds_at_the_target_are_too_low_and_then_gives_up() {
+        // Die Flotte liegt mit Truppen und vollen Vorräten am Sammelplatz.
+        let muster = |guarded: bool, day: u64| {
+            // Ziel ist eine junge Kolonie des Gegners.
+            let mut scene = Scene::colony();
+            let target = scene.planet;
+            scene.state.sieges.assign.clear();
+            let capital = scene.state.polities.get(ME).capital.unwrap();
+            let seat = scene.state.galaxy.planet(capital).system;
+            scene.place(0, seat);
+            if guarded {
+                // Die Flotte des Gegners, etwa so stark wie die eigene, liegt am Ziel; sonst
+                // liegt sie fern, bei einer dritten Gemeinschaft.
+                scene.place(1, scene.system);
+            }
+            // Ein eigener Hafen liegt nahe am Ziel.
+            outpost_next_to_target(&mut scene);
+            scene.state.sieges.embarked.insert(
+                FleetId(0),
+                crate::siege::Embarked {
+                    troops: 12.0,
+                    supply: 1000.0,
+                },
+            );
+            scene.day = day;
+            let mut ai = campaign_against(&scene, target, CampaignStage::Muster);
+            if let Some(campaign) = ai.plan_mut(ME).campaign.as_mut() {
+                campaign.troops = 12.0;
+                campaign.stage_day = 0;
+            }
+            let sit = situation(&scene);
+            let fleet = sit.fleets.get(FleetId(0)).unwrap();
+            let foes = foes_by_system(&sit, ME, &[FOE]);
+            let odds_there = odds(
+                sit.data,
+                &own_values(sit.data, fleet),
+                &foes_around(&sit, &foes, scene.system),
+                1.0,
+            );
+            let mut queue = CommandQueue::default();
+            lead_sieges(&sit, &mut ai, &mut queue, None);
+            let marched = queue.pending.iter().any(|queued| {
+                queued.command
+                    == crate::command::SimCommand::SetStance {
+                        fleet: FleetId(0),
+                        stance: Stance::Blockade,
+                    }
+            });
+            (ai.plan(ME), odds_there, marched, target)
+        };
+        let levers = data().balance.military.ai.siege.clone();
+        // Unterlegen: Die Flotte wartet am Sammelplatz und läuft nicht aus.
+        let (plan, odds_there, marched, _) = muster(true, 10);
+        assert!(odds_there < levers.odds, "{odds_there}");
+        assert!(!marched);
+        assert_eq!(
+            plan.campaign.map(|campaign| campaign.stage),
+            Some(CampaignStage::Muster)
+        );
+        // Nach muster_days gibt sie auf; am Ziel liegt das nicht, es bleibt wählbar.
+        let (plan, _, marched, target) = muster(true, levers.muster_days);
+        assert!(!marched);
+        assert_eq!(plan.campaign, None);
+        assert!(!plan.spurned.contains_key(&target));
+        // Liegt die Flotte des Gegners fern, ist die eigene am Ziel überlegen und läuft aus.
+        let (plan, odds_there, marched, _) = muster(false, 10);
+        assert!(odds_there >= levers.odds, "{odds_there}");
+        assert!(marched);
+        assert_eq!(
+            plan.campaign.map(|campaign| campaign.stage),
+            Some(CampaignStage::March)
+        );
+    }
+
+    #[test]
+    fn a_fleet_too_low_on_fuel_for_the_staging_world_refuels_at_the_nearest_port_first() {
+        // Nach einer Belagerung kehrt die Flotte zum Sammeln heim; sie liegt noch über dem
+        // Ziel, und der nächste eigene Hafen liegt näher als der Sammelplatz.
+        let heading = |fuel: f32| {
+            let mut scene = Scene::new();
+            let target = scene.planet;
+            scene.state.sieges.assign.clear();
+            for ship in &mut scene.state.fleets.list[0].ships {
+                ship.fuel = fuel;
+            }
+            // Die Flotte des Gegners liegt fern, bei einer dritten Gemeinschaft.
+            let away = scene.state.polities.get(PolityId(2)).capital.unwrap();
+            let away = scene.state.galaxy.planet(away).system;
+            scene.place(1, away);
+            outpost_next_to_target(&mut scene);
+            scene.day = 10;
+            let mut ai = campaign_against(&scene, target, CampaignStage::Muster);
+            let sit = situation(&scene);
+            let fleet = sit.fleets.get(FleetId(0)).unwrap();
+            let staging = sit
+                .galaxy
+                .planet(sit.polities.get(ME).capital.unwrap())
+                .system;
+            let port = last_port(&sit, ME, &bases(&sit, ME), fleet.system).unwrap();
+            let mut queue = CommandQueue::default();
+            lead_sieges(&sit, &mut ai, &mut queue, None);
+            let to = queue
+                .pending
+                .iter()
+                .find_map(|queued| match queued.command {
+                    crate::command::SimCommand::MoveFleet { fleet, to } if fleet == FleetId(0) => {
+                        Some(to)
+                    }
+                    _ => None,
+                })
+                .expect("ein Marschbefehl");
+            let on_way = |goal: SystemId| {
+                sit.galaxy
+                    .shortest_path(fleet.system, goal, |_| true)
+                    .is_some_and(|path| path.contains(&to))
+            };
+            (to, port, staging, on_way(port), on_way(staging))
+        };
+        let (to, port, staging, to_port, _) = heading(0.12);
+        assert_ne!(port, staging, "der nächste Hafen ist nicht der Sammelplatz");
+        assert_ne!(to, staging);
+        assert!(to_port, "{to:?} liegt nicht auf dem Weg zum Hafen {port:?}");
+        // Mit vollem Tank geht es geradewegs zum Sammelplatz.
+        let (to, _, staging, _, to_staging) = heading(1.0);
+        assert!(to_staging && to == staging, "{to:?}");
     }
 
     #[test]

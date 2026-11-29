@@ -28,7 +28,7 @@ use crate::diplomacy::Diplomacy;
 use crate::economy::{BudgetMonth, Claim, Economy, to_credits};
 use crate::finance::Finance;
 use crate::fleet::{
-    Battles, BuildStatus, Fleet, Fleets, Stance, fleet_claim, supply_base, supply_port,
+    Battles, BuildStatus, DRY_FUEL, Fleet, Fleets, Stance, fleet_claim, supply_base, supply_port,
 };
 use crate::galaxy::Galaxy;
 use crate::ids::{FleetId, PolityId, ShipId, SystemId};
@@ -70,9 +70,6 @@ const FUEL_RESERVE: f32 = 0.12;
 /// dem sich die Flotte stellen würde: So kippt die Entscheidung an der Schwelle nicht hin
 /// und her.
 const AVOID_MARGIN: f64 = 0.8;
-/// Unter diesem Tankinhalt läuft eine Flotte fern jedem Hafen auch den Hafen an, an dem
-/// eine Flotte liegt, der sie eben ausgewichen ist: Sonst führe sie den Tank leer.
-const SHELTER_FUEL: f32 = 0.3;
 /// Ab diesem ausgebliebenen Anteil zählt ein Monat als Monat ohne vollen Sold.
 const MISSED_PAY: f32 = 0.005;
 
@@ -211,7 +208,7 @@ pub fn plan_month(
     for (id, home) in led(sit, player) {
         let mode = ai.mode(id);
         let at_war = sit.diplomacy.is_at_war(id);
-        let mut hand = Hand::new(queue, id);
+        let mut hand = Hand::new(queue, id).with_map(sit.galaxy, sit.diplomacy, sit.data);
         // Ein Plan zum Zuschlagen hebt die Rüstung schon vor dem Krieg.
         let mobilizing = ai.minds.mobilizing(id);
         // Nach der Gründerzeit rüstet jede nach ihrer Haltung.
@@ -615,6 +612,23 @@ impl Theatre {
     }
 }
 
+/// Systeme, durch die eine Flotte von `at` aus fahren darf: die offenen (`open`), und
+/// steht sie in einem System, das ihr nicht mehr offensteht, dazu das Gebiet desselben
+/// Besitzers, durch das sie hinaus darf (wie der Marschbefehl es zulässt).
+pub(super) fn roads_from(galaxy: &Galaxy, open: &[bool], at: SystemId) -> Vec<bool> {
+    if open.get(at.index()).copied().unwrap_or(true) {
+        return open.to_vec();
+    }
+    let here = galaxy.system_owner(at);
+    galaxy
+        .systems
+        .iter()
+        .map(|system| {
+            open[system.index()] || (here.is_some() && galaxy.system_owner(system.id) == here)
+        })
+        .collect()
+}
+
 /// Das nächste System (nach Routenlänge, dann Nummer), das die Bedingung erfüllt.
 fn nearest(distance: &[f32], accept: impl Fn(usize) -> bool) -> Option<SystemId> {
     (0..distance.len())
@@ -683,7 +697,7 @@ pub fn lead_fleets(
             .retain(|fleet, _| own.iter().any(|own| own.id == *fleet));
         if !own.is_empty() || !engaged.is_empty() {
             let theatre = Theatre::new(sit, id, home, &plan);
-            let mut hand = Hand::new(queue, id);
+            let mut hand = Hand::new(queue, id).with_map(sit.galaxy, sit.diplomacy, sit.data);
             let enemies: Vec<PolityId> = sit.diplomacy.enemies_of(id).collect();
             if enemies.is_empty() {
                 lead_in_peace(sit, &theatre, &mut plan, &mut hand, &own);
@@ -732,9 +746,10 @@ fn lead_in_peace(
             if fleet.route.is_empty() && theatre.yards[at] {
                 fleet.system
             } else {
+                let roads = roads_from(sit.galaxy, &theatre.open, fleet.system);
                 let (distance, _) = sit
                     .galaxy
-                    .distances_from(fleet.system, |system| theatre.open[system.index()]);
+                    .distances_from(fleet.system, |system| roads[system.index()]);
                 nearest(&distance, |index| theatre.yards[index]).unwrap_or(theatre.home)
             }
         } else {
@@ -865,7 +880,10 @@ fn lead_at_war(
         let worn = plan.operations.get(&fleet.id).is_some_and(|operation| {
             fleet.build_value(data) < (1.0 - levers.break_off_loss) * operation.start_value
         });
-        if (outmatched || worn) && hand.retreat(fleet, sit.battles) {
+        // Mit leerem Tank entkommt sie nicht: Der Rückzug führte sie nur in den nächsten
+        // Hafen, und liegt dort der Gegner, wiederholte sich das Treffen. Sie kämpft weiter.
+        let stranded = fleet.min_fuel() < DRY_FUEL;
+        if (outmatched || worn) && !stranded && hand.retreat(fleet, sit.battles) {
             // Wer so weichen musste, greift nicht gleich wieder an.
             plan.no_offensive_before = sit.day + levers.caution_days;
         }
@@ -965,9 +983,10 @@ fn lead_at_war(
         let supplies = ammo.min(fuel);
         let value = fleet.build_value(data);
         let state = condition(data, fleet);
+        let roads = roads_from(sit.galaxy, &theatre.open, at);
         let (distance, _) = sit
             .galaxy
-            .distances_from(at, |system| theatre.open[system.index()]);
+            .distances_from(at, |system| roads[system.index()]);
         // Führt der Weg dorthin an keinem Gegner vorbei? Marschiert wird immer auf dem
         // kürzesten Weg.
         let way_clear = |index: usize| {
@@ -975,7 +994,7 @@ fn lead_at_war(
                 || sit
                     .galaxy
                     .shortest_path(at, SystemId::from_index(index), |system| {
-                        theatre.open[system.index()]
+                        roads[system.index()]
                     })
                     .is_some_and(|path| path.iter().skip(1).all(|step| clear(step.index())))
         };
@@ -990,9 +1009,8 @@ fn lead_at_war(
         // Ein Hafen für eine Flotte, die nicht in einem liegt: der nächste, zu dem der Weg
         // an keinem Gegner vorbeiführt; gibt es keinen, der nächste, an dem keiner steht,
         // dann der nächste, an dem keine Flotte steht, mit der die eigene eben im Gefecht
-        // stand (dort wiche sie wieder aus); und wird der Tank knapp (`SHELTER_FUEL`), der
-        // nächste überhaupt. Wer fern jedem Hafen liegen bleibt, fährt seinen Tank leer und
-        // liegt danach dort fest.
+        // stand: Dort wiche die eine der anderen nur wieder aus, Gefecht um Gefecht, auch
+        // mit leerem Tank. Sonst bleibt sie, wo sie ist, bis der Hafen wieder frei ist.
         let shelter = || {
             safe_base(false)
                 .or_else(|| nearest(&distance, |index| theatre.bases[index] && clear(index)))
@@ -1000,13 +1018,6 @@ fn lead_at_war(
                     nearest(&distance, |index| {
                         theatre.bases[index] && !known.contains(&SystemId::from_index(index))
                     })
-                })
-                .or_else(|| {
-                    if fleet.min_fuel() < SHELTER_FUEL {
-                        nearest(&distance, |index| theatre.bases[index])
-                    } else {
-                        None
-                    }
                 })
                 .unwrap_or(at)
         };
@@ -1044,7 +1055,7 @@ fn lead_at_war(
             let way_quiet = |index: usize| {
                 sit.galaxy
                     .shortest_path(at, SystemId::from_index(index), |system| {
-                        theatre.open[system.index()]
+                        roads[system.index()]
                     })
                     .is_some_and(|path| path.iter().skip(1).all(|step| quiet(step.index())))
             };
