@@ -159,9 +159,11 @@ impl Alerts {
         let name = |id: PolityId| sim.polities.get(id).name.clone();
         let mut news = Vec::new();
         if self.seen {
-            for proposal in diplomacy.proposals.iter().filter(|proposal| {
-                proposal.to == me && !self.proposals.contains(&proposal.id)
-            }) {
+            for proposal in diplomacy
+                .proposals
+                .iter()
+                .filter(|proposal| proposal.to == me && !self.proposals.contains(&proposal.id))
+            {
                 news.push(format!(
                     "{} schlägt vor: {}.",
                     name(proposal.from),
@@ -172,7 +174,10 @@ impl Alerts {
                 news.push(format!("{} erklärt uns den Krieg.", name(*attacker)));
             }
             for other in merges.iter().filter(|id| !self.merges.contains(id)) {
-                news.push(format!("Die Vereinigung mit {} ist jetzt möglich.", name(*other)));
+                news.push(format!(
+                    "Die Vereinigung mit {} ist jetzt möglich.",
+                    name(*other)
+                ));
             }
         }
         *self = Self {
@@ -409,15 +414,18 @@ fn queued(sim: &SimRefs, me: PolityId, wanted: impl Fn(&SimCommand) -> bool) -> 
 
 const QUEUED: &str = "Vorgemerkt: gilt, sobald die Zeit weiterläuft.";
 
-/// Grund einer Sperre, umbrochen in fester Breite: Ein langer Grund soll das Fenster, das
-/// so groß ist wie sein Inhalt, nicht verbreitern.
+/// Grund einer Sperre in fester Breite: Ein langer Grund soll das Fenster, das so groß ist
+/// wie sein Inhalt, nicht verbreitern. Was nicht in die Zeile passt, endet mit „…“; der
+/// ganze Grund steht im Schwebetext (in einer Tabellenzeile bliebe ein Umbruch nicht in
+/// seiner Zeile).
 fn reason_label(ui: &mut egui::Ui, reason: &str, width: f32) -> egui::Response {
     ui.allocate_ui_with_layout(
         egui::vec2(width, 0.0),
-        egui::Layout::top_down(egui::Align::Min),
+        egui::Layout::left_to_right(egui::Align::Center),
         |ui| {
             ui.set_max_width(width);
-            ui.add(egui::Label::new(detail(reason).color(MUTED)).wrap())
+            ui.add(egui::Label::new(detail(reason).color(MUTED)).truncate())
+                .on_hover_text(reason)
         },
     )
     .inner
@@ -559,15 +567,26 @@ pub fn diplomacy_window(
             let ground = ground(sim);
             // Fest hoch: Ein neuer oder erledigter Vorschlag verschiebt nicht die Knöpfe
             // darunter; was nicht hineinpasst, rollt.
-            egui::ScrollArea::vertical()
-                .id_salt("diplomatie_eingang")
-                .max_height(MAILBOX_HEIGHT)
-                .min_scrolled_height(MAILBOX_HEIGHT)
-                .auto_shrink([false, false])
-                .show(ui, |ui| {
-                    ui.set_width(LIST_WIDTH + DETAIL_WIDTH - 4.0);
-                    mailbox(ui, sim, &ground, me, &mut state.confirm, actions);
-                });
+            // Ist nichts da, genügt eine Zeile.
+            let (open_now, done) = inbox(&ground, me);
+            let day = sim.clock.day();
+            let empty = open_now.is_empty()
+                && done
+                    .iter()
+                    .all(|(_, _, when)| day.saturating_sub(*when) > 360);
+            if empty {
+                mailbox(ui, sim, &ground, me, &mut state.confirm, actions);
+            } else {
+                egui::ScrollArea::vertical()
+                    .id_salt("diplomatie_eingang")
+                    .max_height(MAILBOX_HEIGHT)
+                    .min_scrolled_height(MAILBOX_HEIGHT)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        ui.set_width(LIST_WIDTH + DETAIL_WIDTH - 4.0);
+                        mailbox(ui, sim, &ground, me, &mut state.confirm, actions);
+                    });
+            }
             if let Some(note) = founding_note(sim) {
                 ui.label(detail(note).color(MUTED));
             }
@@ -779,7 +798,11 @@ fn proposal_answers(
     }
     let ends_control = ends_player_control(&view.deal, me);
     if ends_control && *confirm == Some(Confirm::Accept(view.id)) {
-        ui.label(RichText::new("Wirklich annehmen?").color(WAR_COLOR).strong());
+        ui.label(
+            RichText::new("Wirklich annehmen?")
+                .color(WAR_COLOR)
+                .strong(),
+        );
         if action_button(
             ui,
             RichText::new(CONFIRM_YES).color(WAR_COLOR),
@@ -1732,7 +1755,13 @@ fn protection(
                 *confirm = None;
                 actions.push(UiAction::Command(SimCommand::Propose { to: other, deal }));
             }
-            if action_button(ui, CONFIRM_NO, &format!("{CONFIRM_NO}: {label}"), &Ok(()), "") {
+            if action_button(
+                ui,
+                CONFIRM_NO,
+                &format!("{CONFIRM_NO}: {label}"),
+                &Ok(()),
+                "",
+            ) {
                 *confirm = None;
             }
         });
@@ -2172,12 +2201,18 @@ mod tests {
         game.click_on(&format!("{CONFIRM_YES}: Nr. {id}"));
         game.frames(2);
         assert!(matches!(
-            game.resource::<CommandQueue>().pending.first().map(|queued| &queued.command),
+            game.resource::<CommandQueue>()
+                .pending
+                .first()
+                .map(|queued| &queued.command),
             Some(SimCommand::AnswerProposal { accept: true, .. })
         ));
         assert!(ends_player_control(&Deal::Merge { lead: other }, me));
         assert!(!ends_player_control(&Deal::Merge { lead: me }, me));
-        assert!(!ends_player_control(&Deal::Protectorate { ward: other }, me));
+        assert!(!ends_player_control(
+            &Deal::Protectorate { ward: other },
+            me
+        ));
     }
 
     #[test]
@@ -2188,7 +2223,10 @@ mod tests {
             level: 5,
         };
         game.frames(4);
-        assert!(!game.resource::<SimSpeed>().paused, "nichts Neues, die Zeit läuft");
+        assert!(
+            !game.resource::<SimSpeed>().paused,
+            "nichts Neues, die Zeit läuft"
+        );
         command(
             &mut game,
             other,
@@ -2224,7 +2262,10 @@ mod tests {
         }
         assert!(game.resource::<Diplomacy>().at_war(me, other));
         let text = game.resource::<crate::session::Notice>().text.clone();
-        assert!(text.contains(&format!("{name} erklärt uns den Krieg")), "{text}");
+        assert!(
+            text.contains(&format!("{name} erklärt uns den Krieg")),
+            "{text}"
+        );
         // Was schon bekannt ist, hält nicht noch einmal an.
         game.world_mut().resource_mut::<SimSpeed>().paused = false;
         game.frames(10);

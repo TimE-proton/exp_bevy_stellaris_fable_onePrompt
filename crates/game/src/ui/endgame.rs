@@ -224,8 +224,7 @@ fn path_bar(
     joined: f64,
     forced: f64,
 ) -> egui::Response {
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 2.0, Color32::from_rgb(38, 44, 58));
     let sum = joined + forced;
@@ -396,10 +395,11 @@ pub fn bar(ui: &mut egui::Ui, sim: &SimRefs, end: &mut EndUi) {
                     );
                 }
                 None => {
-                    ui.label(detail("· Tendenz offen").color(MUTED)).on_hover_text(
-                        "Diesem Verbund ist noch niemand beigetreten, und genommen hat er \
+                    ui.label(detail("· Tendenz offen").color(MUTED))
+                        .on_hover_text(
+                            "Diesem Verbund ist noch niemand beigetreten, und genommen hat er \
                          auch nichts.",
-                    );
+                        );
                 }
             }
         });
@@ -798,14 +798,8 @@ pub fn end_screen(
                                     );
                                 });
                             });
-                            let bar = path_bar(
-                                ui,
-                                bar_width,
-                                14.0,
-                                outcome.joined,
-                                outcome.forced,
-                            )
-                            .on_hover_text(PATH_BAR_HINT);
+                            let bar = path_bar(ui, bar_width, 14.0, outcome.joined, outcome.forced)
+                                .on_hover_text(PATH_BAR_HINT);
                             ui.painter().text(
                                 egui::pos2(bar.rect.center().x, bar.rect.bottom() + 3.0),
                                 egui::Align2::CENTER_TOP,
@@ -864,7 +858,9 @@ pub fn end_screen(
                                 Ending::Metamorphosis => {
                                     Color32::from_rgba_unmultiplied(4, 12, 18, 215)
                                 }
-                                Ending::Extinction => Color32::from_rgba_unmultiplied(10, 4, 4, 215),
+                                Ending::Extinction => {
+                                    Color32::from_rgba_unmultiplied(10, 4, 4, 215)
+                                }
                             },
                         ),
                     );
@@ -1353,7 +1349,10 @@ mod tests {
         game.send(crate::session::SessionRequest::Load(path.clone()));
         game.frames(12);
         let _ = std::fs::remove_file(&path);
-        assert!(game.button(LOOK_ON).is_some(), "Endbild nach erneutem Laden");
+        assert!(
+            game.button(LOOK_ON).is_some(),
+            "Endbild nach erneutem Laden"
+        );
         game.click_on(LOOK_ON);
         game.frames(20);
         assert!(game.button(LOOK_ON).is_none(), "nur einmal von selbst");

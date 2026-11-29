@@ -270,8 +270,10 @@ pub fn in_game(
     // Diplomatie und Analyse sind hoch; sie enden über der Chronik, damit deren jüngste
     // Einträge lesbar bleiben.
     let map = root.available_rect_before_wrap();
-    let above_chronicle =
-        egui::Rect::from_min_max(area.min, egui::pos2(area.right(), map.bottom().max(area.top() + 240.0)));
+    let above_chronicle = egui::Rect::from_min_max(
+        area.min,
+        egui::pos2(area.right(), map.bottom().max(area.top() + 240.0)),
+    );
     diplomacy::diplomacy_window(&ctx, above_chronicle, sim, &mut state.diplomacy, actions);
     analysis::analysis_window(&ctx, above_chronicle, sim, &mut state.diplomacy);
     finance::exchange_window(&ctx, area, sim, state, actions);
