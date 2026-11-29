@@ -680,7 +680,7 @@ pub(super) fn resolve_ships(data: &mut GameData) -> Result<(), DataError> {
             .all(|value| unit.contains(value)),
         ),
         (
-            "siege: day_cost, loss_weight, prize_weight, hull_weight, station_days, sack_below_months, hold_fire_days, deep_ratio, relief_odds und capitulate_ratio dürfen nicht negativ sein, haste mindestens 1",
+            "siege: day_cost, loss_weight, prize_weight, hull_weight, station_days, sack_below_months, sack_greed, sack_grudge, prize_ruthless, hold_fire_days, deep_ratio, relief_odds und capitulate_ratio dürfen nicht negativ sein, haste mindestens 1",
             [
                 ai.siege.day_cost,
                 ai.siege.loss_weight,
@@ -688,6 +688,9 @@ pub(super) fn resolve_ships(data: &mut GameData) -> Result<(), DataError> {
                 ai.siege.hull_weight,
                 ai.siege.station_days,
                 ai.siege.sack_below_months,
+                ai.siege.sack_greed,
+                ai.siege.sack_grudge,
+                ai.siege.prize_ruthless,
                 ai.siege.hold_fire_days,
                 ai.siege.deep_ratio,
                 ai.siege.relief_odds,

@@ -186,6 +186,7 @@ pub fn form(
         stakes,
         report: SiegeReport::default(),
         phase_told: 0,
+        course_days: [0; 3],
     }
 }
 

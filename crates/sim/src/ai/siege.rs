@@ -42,6 +42,8 @@ const FUEL_RESERVE: f64 = 0.05;
 /// Stufen, in denen die Verteidigungspläne gekürzt werden, wenn der Haushalt sie nicht
 /// trägt.
 const PLAN_SCALES: [f64; 5] = [1.0, 0.75, 0.5, 0.25, 0.0];
+/// Ab diesem Anteil ausgebliebenen Solds gilt die Flotte als im Rückstand.
+const ARREARS_FLOOR: f32 = 0.01;
 /// So viele Tage wartet eine Flotte über dem Ziel darauf, dass ihre Belagerung beginnt.
 const OPENING_DAYS: u64 = 30;
 /// Ein neues Ziel sucht die Führung nur an jedem so vielten Tag: Die Suche wägt jede
@@ -211,8 +213,13 @@ pub struct SiegeContext {
     pub boldness: f64,
     /// Sold und Wartung der belagernden Flotte je Tag, in Anteilen der Beute.
     pub upkeep_share: f64,
-    /// Staatskasse in Monaten Flottenkosten.
+    /// Staatskasse in Monaten Flottenkosten, und ob die Flotte im Soldrückstand ist.
     pub treasury_months: f64,
+    pub in_arrears: bool,
+    /// Raublust der Haltung 0..1: Gewicht der Beute mal fehlende Vertragstreue.
+    pub ruthless: f64,
+    /// Hat der Verteidiger eigenes Vermögen vernichtet oder geplündert?
+    pub grudge: bool,
     /// Reguläre, die am Sammelplatz über die Stammgarnison hinaus bereitstehen, und
     /// freie Plätze für sie an Bord (die Truppe am Boden braucht ihre für den Abzug).
     pub troops_home: f64,
@@ -247,11 +254,7 @@ pub struct SiegeDecision {
 
 /// Der Weg, dem die stehenden Befehle folgen.
 pub fn course_of(orders: &SiegeOrders) -> Course {
-    match (orders.fire, orders.assault) {
-        (Fire::Area, _) => Course::Area,
-        (Fire::Hold, false) => Course::Starve,
-        _ => Course::Storm,
-    }
+    orders.course()
 }
 
 /// Tage, die die Flotte noch über dem Ziel bleiben kann, ohne dass ihr der Rückweg fehlt.
@@ -271,7 +274,9 @@ pub fn days_on_station(data: &GameData, fuel: f64, fuel_home: f64) -> f64 {
 ///   Rumpfs und die Truppe mehr als `storm_loss_limit` zu kosten. Die Kosten zählen in
 ///   Anteilen der Beute: Tage (`day_cost` und Sold und Wartung der Flotte mal
 ///   `upkeep_weight`, mal `haste`, wenn Entsatz droht), verlorene Truppen, verlorene
-///   Beute, verlorener Rumpf. Der laufende Weg gilt um `stick` billiger.
+///   Beute (mal 1 − `prize_ruthless` × Raublust: Wer plündern würde, schont sie
+///   weniger), verlorener Rumpf.
+///   Der laufende Weg gilt um `stick` billiger.
 ///   Flächenbeschuss scheidet aus, wo die Gemeinschaft selbst viel besitzt.
 /// - Führt kein Weg zum Ziel, holt die Flotte Truppen, wenn es an ihnen liegt und zu
 ///   Hause welche stehen; sonst gibt sie auf.
@@ -334,6 +339,9 @@ pub fn decide(data: &GameData, card: &SiegeCard, context: &SiegeContext) -> Sieg
         * (0.5 + context.boldness.clamp(0.0, 1.0))
         * if threatened { levers.haste } else { 1.0 };
     let running = course_of(&orders);
+    // Wem an der Beute wenig liegt, der schont sie auch weniger.
+    let prize_weight = levers.prize_weight
+        * (1.0 - levers.prize_ruthless * context.ruthless.clamp(0.0, 1.0)).max(0.0);
     let mut best: Option<(Course, f64)> = None;
     for (course, forecast) in &card.forecasts {
         if !forecast.falls
@@ -350,7 +358,7 @@ pub fn decide(data: &GameData, card: &SiegeCard, context: &SiegeContext) -> Sieg
         }
         let mut cost = forecast.days as f64 * day_cost
             + levers.loss_weight * forecast.own_losses / force.max(1.0)
-            + levers.prize_weight * forecast.prize_loss
+            + prize_weight * forecast.prize_loss
             + levers.hull_weight * forecast.hull_loss;
         if *course == running && card.days > 0 {
             cost *= 1.0 - levers.stick;
@@ -402,7 +410,7 @@ pub fn decide(data: &GameData, card: &SiegeCard, context: &SiegeContext) -> Sieg
     }
     .or_else(|| zone(ZoneKind::Center))
     .unwrap_or(orders.focus as usize) as u8;
-    let sack = context.treasury_months < levers.sack_below_months;
+    let sack = wants_sack(data, card.view.siege.stake(), context);
     let (fire, assault, land) = match course {
         Course::Starve => (Fire::Hold, false, false),
         Course::Storm => (Fire::Support, true, invested && aboard),
@@ -430,6 +438,28 @@ pub fn decide(data: &GameData, card: &SiegeCard, context: &SiegeContext) -> Sieg
         land,
         withdraw: None,
     }
+}
+
+/// Plündert die Gemeinschaft die Welt nach ihrem Fall? Nie, wo sie selbst mehr als
+/// `area_stake_max` der Betriebe hält. Aus Not, wenn die Kasse weniger als
+/// `sack_below_months` Monate Flotte deckt oder der Sold im Rückstand ist. Sonst, wenn
+/// die Raublust, mal 0,5 bis 1,5 nach dem Wagemut, und der Groll gegen den Verteidiger
+/// (`sack_grudge`) zusammen `sack_greed` erreichen.
+pub fn wants_sack(data: &GameData, stake: f64, context: &SiegeContext) -> bool {
+    let levers = &data.balance.military.ai.siege;
+    if stake > levers.area_stake_max {
+        return false;
+    }
+    if context.treasury_months < levers.sack_below_months || context.in_arrears {
+        return true;
+    }
+    let greed = context.ruthless.clamp(0.0, 1.0) * (0.5 + context.boldness.clamp(0.0, 1.0))
+        + if context.grudge {
+            levers.sack_grudge
+        } else {
+            0.0
+        };
+    greed >= levers.sack_greed
 }
 
 // --- Verteidigung -----------------------------------------------------------------------
@@ -842,6 +872,8 @@ pub fn lead_sieges(
             continue;
         }
         let character = disposition(sit.seed, id);
+        let profile = ai.minds.profile(sit.data, id);
+        let ruthless = (profile.grab * (1.0 - profile.honor)).clamp(0.0, 1.0) as f64;
         let mut hand = Hand::new(queue, id);
         defend_besieged(sit, &mut hand, id, &character);
         if mode != MilitaryMode::Active {
@@ -877,7 +909,9 @@ pub fn lead_sieges(
             }
         }
         if plan.campaign.is_some() {
-            run_campaign(sit, &mut plan, &mut hand, id, &enemies, &character);
+            run_campaign(
+                sit, &mut plan, &mut hand, id, &enemies, &character, ruthless,
+            );
         } else if !enemies.is_empty()
             && sit.day >= plan.no_offensive_before
             && (sit.day + id.index() as u64).is_multiple_of(TARGET_EVERY)
@@ -1101,6 +1135,7 @@ fn run_campaign(
     id: PolityId,
     enemies: &[PolityId],
     character: &Disposition,
+    ruthless: f64,
 ) {
     let data = sit.data;
     let ai = &data.balance.military.ai;
@@ -1278,6 +1313,13 @@ fn run_campaign(
                     } else {
                         f64::INFINITY
                     },
+                    in_arrears: sit.fleets.arrears_of(id) > ARREARS_FLOOR,
+                    ruthless,
+                    grudge: sit
+                        .sieges
+                        .grievances
+                        .get(&(card.defender, id))
+                        .is_some_and(|credits| *credits > 0.0),
                     troops_home: troops_ready(sit, id, staging.id),
                     berths_free: berths_of(data, fleet) - troops - card.troops.army,
                     sorties_left: campaign.sorties < levers.sorties,
@@ -1778,6 +1820,9 @@ mod tests {
         boldness: 0.0,
         upkeep_share: 0.0,
         treasury_months: 24.0,
+        in_arrears: false,
+        ruthless: 0.0,
+        grudge: false,
         troops_home: 0.0,
         berths_free: 0.0,
         sorties_left: true,
@@ -1841,6 +1886,45 @@ mod tests {
                 ..Default::default()
             }),
             Course::Area
+        );
+    }
+
+    #[test]
+    fn the_course_follows_the_strength_of_the_garrison_and_the_cost_of_the_fleet() {
+        // Eine mittlere Garnison, eine Flotte, die etwas kostet, eine mäßig wagemutige
+        // Gemeinschaft: Der Sturm kostet ein Zehntel der Truppe, das Aushungern vier
+        // Monate. Die Truppe wiegt schwerer als die Zeit: aushungern.
+        let usual = SiegeContext {
+            boldness: 0.5,
+            upkeep_share: 0.004,
+            ..CALM
+        };
+        let (data, middling) = card_of(6.0, 30.0, 18.0);
+        let storm = forecast_of(&middling, Course::Storm);
+        assert!(storm.falls && storm.own_losses > 0.05 * 18.0, "{storm:?}");
+        assert_eq!(
+            decide(&data, &middling, &usual).course,
+            Some(Course::Starve)
+        );
+        // Teure Flotte: gegen eine schwache Garnison stürmen, eine starke aushungern.
+        let costly = SiegeContext {
+            upkeep_share: 0.02,
+            ..usual
+        };
+        let (data, weak) = card_of(4.0, 30.0, 18.0);
+        assert_eq!(decide(&data, &weak, &costly).course, Some(Course::Storm));
+        let (data, strong) = card_of(10.0, 30.0, 18.0);
+        assert_eq!(decide(&data, &strong, &costly).course, Some(Course::Starve));
+        // Einer raublustigen Gemeinschaft liegt wenig an der Beute: Sie beschießt die
+        // mittlere Garnison, statt sie auszuhungern.
+        let (data, middling) = card_of(6.0, 30.0, 18.0);
+        let ruthless = SiegeContext {
+            ruthless: 0.5,
+            ..usual
+        };
+        assert_eq!(
+            decide(&data, &middling, &ruthless).course,
+            Some(Course::Area)
         );
     }
 
@@ -1928,6 +2012,58 @@ mod tests {
             decide(&data, &bare, &full).withdraw,
             Some(Withdraw::Hopeless)
         );
+    }
+
+    #[test]
+    fn sacking_follows_need_greed_and_grudge_but_never_an_own_stake() {
+        let data = data();
+        let levers = &data.balance.military.ai.siege;
+        assert!(!wants_sack(&data, 0.0, &CALM));
+        // Not: eine leere Kasse oder ausstehender Sold.
+        let broke = SiegeContext {
+            in_arrears: true,
+            ..CALM
+        };
+        assert!(wants_sack(&data, 0.0, &broke));
+        // Raublust: eine opportunistische Haltung (0,5) plündert, wenn sie wagemutig ist,
+        // eine zaghafte nicht, außer der Verteidiger hat ihr Vermögen vernichtet.
+        let greedy = SiegeContext {
+            ruthless: 0.5,
+            boldness: 0.8,
+            ..CALM
+        };
+        assert!(wants_sack(&data, 0.0, &greedy));
+        let timid = SiegeContext {
+            boldness: 0.2,
+            ..greedy
+        };
+        assert!(!wants_sack(&data, 0.0, &timid));
+        assert!(wants_sack(
+            &data,
+            0.0,
+            &SiegeContext {
+                grudge: true,
+                ..timid
+            }
+        ));
+        // Eine kooperative Haltung plündert auch im Groll nicht.
+        assert!(!wants_sack(
+            &data,
+            0.0,
+            &SiegeContext {
+                ruthless: 0.01,
+                boldness: 1.0,
+                grudge: true,
+                ..CALM
+            }
+        ));
+        // Wo die Gemeinschaft selbst viel besitzt, plündert sie auch in der Not nicht.
+        assert!(!wants_sack(&data, levers.area_stake_max + 0.05, &broke));
+        assert!(!wants_sack(&data, levers.area_stake_max + 0.05, &greedy));
+        // Die Wahl geht in die Befehle der Belagerung.
+        let (data, card) = card_of(6.0, 10.0, 18.0);
+        assert!(decide(&data, &card, &greedy).orders.sack);
+        assert!(!decide(&data, &card, &timid).orders.sack);
     }
 
     #[test]
@@ -2337,7 +2473,7 @@ mod tests {
         // Sold und Wartung der Flotte je Tag in Anteilen der Beute: Wo sie teuer ist,
         // kostet jeder Tag Warten mehr als der Sturm.
         let costly = SiegeContext {
-            upkeep_share: 0.05,
+            upkeep_share: 0.1,
             ..CALM
         };
         let decision = decide(&data, &card, &costly);

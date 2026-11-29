@@ -530,12 +530,19 @@ fn resolve_siege(
         active,
         defenses,
         embarked,
+        stats,
         ..
     } = sieges;
     let (Some(siege), Some(defense)) = (active.get_mut(&planet), defenses.get_mut(planet.index()))
     else {
         return 0.0;
     };
+    // Gezählt werden die Tage, an denen der Weg wirken kann: mit Orbitalhoheit.
+    if squadron.view.control {
+        let course = siege.orders.course().index();
+        siege.course_days[course] += 1;
+        stats.course_days[course] += 1;
+    }
     // Mit Orbitalhoheit geht der Nachschub an Bord zur Truppe am Boden.
     if squadron.view.control && siege.army > 0.0 {
         for fleet in &squadron.fleets {

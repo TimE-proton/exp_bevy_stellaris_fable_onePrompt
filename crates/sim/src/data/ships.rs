@@ -637,8 +637,17 @@ pub struct SiegeAiBalance {
     /// Truppen, die nach dem Ende eines Feldzugs noch an Bord sind, gehen so viele Tage
     /// danach im nächsten eigenen Hafen an Land, auch im Krieg.
     pub land_after_days: u64,
-    /// Geplündert wird, wenn die Staatskasse weniger als so viele Monate Flottenkosten deckt.
+    /// Geplündert wird, wenn die Staatskasse weniger als so viele Monate Flottenkosten deckt
+    /// oder die Flotte im Soldrückstand ist; sonst, wenn die Raublust der Haltung (Gewicht
+    /// der Beute mal fehlende Vertragstreue, mal 0,5 bis 1,5 nach dem Wagemut) und der
+    /// Groll gegen den Verteidiger (`sack_grudge`, wenn er eigenes Vermögen vernichtet hat)
+    /// zusammen `sack_greed` erreichen. Nie, wo die Gemeinschaft selbst mehr als
+    /// `area_stake_max` der Betriebe hält.
     pub sack_below_months: f64,
+    pub sack_greed: f64,
+    pub sack_grudge: f64,
+    /// Die Beute wiegt bei der Wahl des Wegs nur 1 − `prize_ruthless` × Raublust.
+    pub prize_ruthless: f64,
     /// Anteil der Plätze der Hauptflotte, für den die Gemeinschaft im Krieg Truppen
     /// bereithält.
     pub expedition_share: f64,

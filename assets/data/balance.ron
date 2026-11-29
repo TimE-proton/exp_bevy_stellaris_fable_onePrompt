@@ -483,17 +483,26 @@
                 // (mal 0,5 bis 1,5 nach dem Wagemut der Gemeinschaft, mal haste, wenn
                 // Entsatz droht); dazu der verlorene Anteil der Truppe mal loss_weight,
                 // der Beute mal prize_weight, des Rumpfs mal hull_weight. Mit 0,001 je Tag
-                // wiegen hundert Tage Warten so schwer wie ein Zwanzigstel der Truppe:
-                // Wo der Tank reicht und kein Entsatz droht, wird ausgehungert; fern der
-                // eigenen Häfen, unter Zeitdruck oder gegen schwache Garnisonen gestürmt.
+                // wiegen hundert Tage Warten so schwer wie ein Vierzigstel der Truppe:
+                // Wo der Tank reicht, kein Entsatz droht und die Garnison stark ist, wird
+                // ausgehungert; fern der eigenen Häfen, unter Zeitdruck, mit teurer Flotte
+                // oder gegen schwache Garnisonen gestürmt.
                 day_cost: 0.001,
                 // Dazu je Tag Sold und Wartung der Flotte im Verhältnis zum Wert der
                 // Beute, mal upkeep_weight: Eine Flotte über dem Ziel fehlt überall sonst.
-                upkeep_weight: 0.3,
-                loss_weight: 2.0,
+                // Gezahlt wird beides auch im Hafen; es zählt nur der entgangene Nutzen.
+                // Gemessen (8 Seeds, 60 Jahre, Vorgabe feldzug): Mit 0,3, loss_weight 2 und
+                // prize_weight 1 fielen 86 % der Welten im Sturm, 13 % ausgehungert, 1 %
+                // unter Beschuss; mit 0,12 und loss_weight 3,5 (und haste 4) entscheidet die
+                // Stärke der Garnison.
+                upkeep_weight: 0.12,
+                loss_weight: 3.5,
                 prize_weight: 1.0,
+                // Die Beute wiegt nur 1 − prize_ruthless × Raublust (siehe unten bei den
+                // Plünderungen): Raublustige Gemeinschaften beschießen eher.
+                prize_ruthless: 1.5,
                 hull_weight: 1.5,
-                haste: 3.0,
+                haste: 4.0,
                 stick: 0.15,
                 // Kein Flächenbeschuss auf Welten, an deren Betrieben die Gemeinschaft
                 // selbst so viel hält.
@@ -506,8 +515,17 @@
                 sorties: 3,
                 retry_days: 720,
                 land_after_days: 30,
-                // Geplündert wird, wenn die Kasse weniger als so viele Monate Flotte deckt.
+                // Plündern: aus Not, wenn die Kasse weniger als sack_below_months Monate
+                // Flotte deckt oder der Sold im Rückstand ist; aus Raublust, wenn das
+                // Gewicht der Beute mal fehlende Vertragstreue der Haltung (eine
+                // Opportunistin rund 0,5, eine Expansionistin rund 0,43, Kooperative und
+                // Misstrauische kaum 0,06), mal 0,5 bis 1,5 nach dem Wagemut, und dazu
+                // sack_grudge, wenn der
+                // Verteidiger eigenes Vermögen vernichtet hat, sack_greed erreichen. Nie
+                // dort, wo die Gemeinschaft selbst mehr als area_stake_max besitzt.
                 sack_below_months: 3.0,
+                sack_greed: 0.5,
+                sack_grudge: 0.15,
                 // Im Krieg hält die Hauptwelt Truppen für diesen Anteil der Plätze der
                 // Hauptflotte bereit; beim Einschiffen bleibt garrison_keep der
                 // planmäßigen Garnison zurück.
