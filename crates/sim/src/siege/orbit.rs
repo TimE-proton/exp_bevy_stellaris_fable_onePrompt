@@ -9,7 +9,7 @@ use super::step::{DayEffects, hull_shares};
 use super::{OrbitView, PlanetDefense, Sieges, TechView};
 use crate::data::{GameData, ShipClass, SiegeBalance, WeaponKind};
 use crate::diplomacy::Diplomacy;
-use crate::fleet::{Battles, Fleet, Fleets, Ship, recompute_blockades};
+use crate::fleet::{Battles, Fleet, Fleets, Ship, recompute_blockades, supply_port};
 use crate::galaxy::Galaxy;
 use crate::ids::{FleetId, PlanetId, PolityId, SystemId};
 use crate::tech::{Research, TechEffects};
@@ -70,6 +70,18 @@ pub struct Squadron {
     /// Plätze für Truppen an Bord und Nachschub an Bord in Verbandstagen.
     pub berths: f64,
     pub supply_aboard: f64,
+}
+
+/// Eine Flotte mit Truppen an Bord.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Carrier {
+    pub fleet: FleetId,
+    pub owner: PolityId,
+    pub name: String,
+    pub system: SystemId,
+    /// Kann sie heute Nachschub fassen? Sie liegt in einem Hafen nach [`supply_port`],
+    /// kämpft nicht, und das System ist nicht blockiert.
+    pub port: bool,
 }
 
 /// Was ein Tag unter Stationen und Geschützen die Flotten gekostet hat.
@@ -367,6 +379,33 @@ impl<'a> Orbit<'a> {
             research,
             wrecks: BTreeMap::new(),
         }
+    }
+
+    /// Flotten mit Truppen an Bord in Nummernfolge, mit Lage und Hafen.
+    pub fn carriers(
+        &self,
+        galaxy: &Galaxy,
+        diplomacy: &Diplomacy,
+        sieges: &Sieges,
+    ) -> Vec<Carrier> {
+        sieges
+            .embarked
+            .iter()
+            .filter(|(_, force)| force.troops > 0.0)
+            .filter_map(|(id, _)| {
+                let fleet = self.fleets.get(*id).filter(|fleet| fleet.alive)?;
+                Some(Carrier {
+                    fleet: *id,
+                    owner: fleet.owner,
+                    name: fleet.name.clone(),
+                    system: fleet.system,
+                    port: fleet.is_docked()
+                        && !fleet.in_battle
+                        && !self.fleets.is_blockaded(fleet.system)
+                        && supply_port(galaxy, diplomacy, fleet.owner, fleet.system),
+                })
+            })
+            .collect()
     }
 
     /// Schiffe und Flotten je Gemeinschaft, die belagerte Welten zerstört haben, seit

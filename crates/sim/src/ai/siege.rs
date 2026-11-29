@@ -26,7 +26,7 @@ use crate::clock::DAYS_PER_MONTH;
 use crate::command::CommandQueue;
 use crate::data::{DefenseRow, GameData};
 use crate::economy::to_credits;
-use crate::fleet::{Fleet, Stance, fleet_claim, supply_base};
+use crate::fleet::{Fleet, Stance, fleet_claim, supply_port};
 use crate::ids::{PlanetId, PolityId, SystemId};
 use crate::rng::{Domain, Rng};
 use crate::siege::orbit::{berths_of, fleet_firepower};
@@ -38,7 +38,7 @@ use crate::siege::{
 use std::collections::BTreeMap;
 
 /// Was nach dem Rückweg von einer Belagerung noch im Tank sein soll.
-const FUEL_RESERVE: f64 = 0.05;
+const FUEL_RESERVE: f64 = 0.08;
 /// Stufen, in denen die Verteidigungspläne gekürzt werden, wenn der Haushalt sie nicht
 /// trägt.
 const PLAN_SCALES: [f64; 5] = [1.0, 0.75, 0.5, 0.25, 0.0];
@@ -732,14 +732,15 @@ fn foes_around(
     around
 }
 
-/// Eigene Häfen: Systeme, in denen die Gemeinschaft heute Vorräte fassen kann.
+/// Häfen: Systeme, in denen die Flotten der Gemeinschaft heute Vorräte fassen können,
+/// eigene und die von Verbündeten ([`supply_port`]), nicht blockiert.
 fn bases(sit: &Situation, id: PolityId) -> Vec<SystemId> {
     sit.galaxy
         .systems
         .iter()
         .map(|system| system.id)
         .filter(|system| {
-            supply_base(sit.galaxy, sit.diplomacy, id, *system) && !sit.fleets.is_blockaded(*system)
+            supply_port(sit.galaxy, sit.diplomacy, id, *system) && !sit.fleets.is_blockaded(*system)
         })
         .collect()
 }
@@ -1123,7 +1124,12 @@ fn release(sit: &Situation, plan: &mut MilitaryPlan, hand: &mut Hand, id: Polity
     plan.campaign_end = sit.day;
     hand.set_stance(fleet, Stance::Escort);
     if let Some(port) = last_port(sit, id, &bases(sit, id), fleet.system) {
-        hand.move_fleet(fleet, port);
+        let enemies: Vec<PolityId> = sit.diplomacy.enemies_of(id).collect();
+        let foes = foes_by_system(sit, id, &enemies);
+        let open = sit.diplomacy.access_map(sit.galaxy, sit.data, id);
+        hand.move_fleet_around(sit.galaxy, &open, fleet, port, |system| {
+            foes.contains_key(&system)
+        });
     }
 }
 
@@ -1158,6 +1164,10 @@ fn run_campaign(
     let own = own_values(data, fleet);
     let odds_at = |system: SystemId| odds(data, &own, &foes_around(sit, &foes, system), 1.0);
     let docked_in = |system: SystemId| fleet.route.is_empty() && fleet.system == system;
+    // Auf dem Weg zum Sammelplatz und zum letzten Hafen meidet die Flotte Systeme, in
+    // denen Gegner stehen: Dort käme es zu Treffen, die den Feldzug nur aufhalten.
+    let open = sit.diplomacy.access_map(sit.galaxy, data, id);
+    let around = |system: SystemId| foes.contains_key(&system);
     let troops = aboard(sit, fleet);
     // Aufgeben: Mit `ban` liegt es am Ziel, und es ruht `retry_days`, nach jedem weiteren
     // Scheitern ein Vielfaches davon; mit `cautious` beginnt so bald kein Angriff.
@@ -1179,7 +1189,26 @@ fn run_campaign(
         CampaignStage::Muster => {
             hand.set_stance(fleet, Stance::Escort);
             if !docked_in(staging.system) {
-                hand.move_fleet(fleet, staging.system);
+                // Reicht der Tank nicht bis zum Sammelplatz, fasst die Flotte erst im
+                // nächsten Hafen Treibstoff: Nach einer Belagerung, die sie bis an den
+                // Rückweg zum nächsten Hafen ausgeschöpft hat, käme sie sonst leer an.
+                let from = fleet.route.first().copied().unwrap_or(fleet.system);
+                let (lengths, _) = sit
+                    .galaxy
+                    .distances_from(from, |system| open[system.index()]);
+                let need = lengths[staging.system.index()] as f64
+                    * data.balance.military.fuel_per_distance as f64
+                    + FUEL_RESERVE;
+                let ports = bases(sit, id);
+                if (fleet.min_fuel() as f64) < need
+                    && let Some(port) = last_port(sit, id, &ports, from)
+                {
+                    if !docked_in(port) {
+                        hand.move_fleet_around(sit.galaxy, &open, fleet, port, around);
+                    }
+                    return;
+                }
+                hand.move_fleet_around(sit.galaxy, &open, fleet, staging.system, around);
                 return;
             }
             let strength = embark_strength(
@@ -1235,7 +1264,7 @@ fn run_campaign(
                 let gate = last_port(sit, id, &bases(sit, id), target.system);
                 match gate {
                     Some(gate) if !docked_in(gate) => {
-                        hand.move_fleet(fleet, gate);
+                        hand.move_fleet_around(sit.galaxy, &open, fleet, gate, around);
                     }
                     Some(_) if fleet.min_fuel() < levers.sail_fuel => {}
                     _ => {

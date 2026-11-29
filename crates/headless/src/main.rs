@@ -405,7 +405,7 @@ fn main() -> ExitCode {
                 let days: u64 = runs.iter().map(|run| run.sieges.days).sum();
                 let sum = |f: fn(&RunSummary) -> u32| -> u32 { runs.iter().map(f).sum() };
                 println!(
-                    "Belagerung und Verteidigung: {} Feldzüge der KI; mittlere Dauer einer Belagerung {:.0} Tage; verlorene Verbände {:.0} der Belagerer, {:.0} der Verteidiger; {} von {} Kolonien ohne Vorräte; {} Flottentage mit leerem Tank fern eigener Häfen, längste Folge {} Tage, {} Flottentage ohne jeden eigenen Hafen",
+                    "Belagerung und Verteidigung: {} Feldzüge der KI; mittlere Dauer einer Belagerung {:.0} Tage; verlorene Verbände {:.0} der Belagerer, {:.0} der Verteidiger; {} von {} Kolonien ohne Vorräte; {} Flottentage mit leerem Tank fern eigener Häfen, längste Folge {} Tage, {} Flottentage ohne jeden eigenen Hafen; {:.1} Verbände an Bord ohne Nachschub verloren",
                     runs.iter()
                         .flat_map(|run| run.polities.iter())
                         .map(|polity| polity.campaigns)
@@ -422,6 +422,7 @@ fn main() -> ExitCode {
                     sum(|run| run.dry_fleet_days),
                     runs.iter().map(|run| run.dry_longest).max().unwrap_or(0),
                     sum(|run| run.cut_off_days),
+                    runs.iter().map(|run| run.sieges.lost_aboard).sum::<f64>(),
                 );
             }
             let endings: Vec<String> = runs

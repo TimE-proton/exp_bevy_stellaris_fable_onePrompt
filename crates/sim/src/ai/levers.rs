@@ -31,6 +31,34 @@ pub fn destination(fleet: &Fleet) -> SystemId {
     fleet.route.last().copied().unwrap_or(fleet.system)
 }
 
+/// Marschziel auf dem Weg von `from` nach `to`, das die Systeme meidet, für die `avoid`
+/// gilt (außer `to` selbst): das fernste System des kürzesten Wegs durch offenes Gebiet
+/// (`open`), der sie umgeht, zu dem auch ein Marschbefehl genau diesen Weg nähme. Führt
+/// kein solcher Weg zum Ziel, gilt `to`.
+pub fn waypoint(
+    galaxy: &Galaxy,
+    open: &[bool],
+    from: SystemId,
+    to: SystemId,
+    avoid: impl Fn(SystemId) -> bool,
+) -> SystemId {
+    let passable = |system: SystemId| open.get(system.index()).copied().unwrap_or(false);
+    let Some(safe) = galaxy.shortest_path(from, to, |system| passable(system) && !avoid(system))
+    else {
+        return to;
+    };
+    for end in (1..safe.len()).rev() {
+        let step = safe[end];
+        if galaxy
+            .shortest_path(from, step, passable)
+            .is_some_and(|path| path[..] == safe[..=end])
+        {
+            return step;
+        }
+    }
+    to
+}
+
 /// Hat die Gemeinschaft in diesem System eine Werft (für Instandsetzung und Stilllegung)?
 pub fn has_yard(
     data: &GameData,
@@ -98,6 +126,22 @@ impl<'a> Hand<'a> {
             fleet: fleet.id,
             to,
         })
+    }
+
+    /// Wie [`Hand::move_fleet`], aber auf einem Weg, der die Systeme meidet, für die
+    /// `avoid` gilt ([`waypoint`]): Die Flotte fährt Etappe um Etappe. Unterwegs gilt der
+    /// Weg ab dem nächsten System.
+    pub fn move_fleet_around(
+        &mut self,
+        galaxy: &Galaxy,
+        open: &[bool],
+        fleet: &Fleet,
+        to: SystemId,
+        avoid: impl Fn(SystemId) -> bool,
+    ) -> bool {
+        let from = fleet.route.first().copied().unwrap_or(fleet.system);
+        let step = waypoint(galaxy, open, from, to, avoid);
+        self.move_fleet(fleet, step)
     }
 
     /// Gibt einer Flotte ihren Auftrag (Wache, Blockade, Kaperfahrt, Geleitschutz).

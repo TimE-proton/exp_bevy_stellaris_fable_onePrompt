@@ -809,6 +809,9 @@ pub struct SiegeStats {
     pub course_days: [u64; 3],
     #[serde(default)]
     pub won_by: [u32; 3],
+    /// Verbände, die an Bord ohne Nachschub verloren gingen.
+    #[serde(default)]
+    pub lost_aboard: f64,
 }
 
 impl SiegeStats {

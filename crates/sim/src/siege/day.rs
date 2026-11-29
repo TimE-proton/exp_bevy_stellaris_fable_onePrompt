@@ -59,6 +59,10 @@ pub(super) fn local_issuers(
         .collect()
 }
 
+/// So viele Tage ohne Gefecht behalten Verbände an Bord ihren Nachschub, wenn er zur
+/// Truppe am Boden geht.
+const ABOARD_RESERVE_DAYS: f64 = 30.0;
+
 /// Buchwert der Firmen einer Welt in Credits: der Teil der Beute, der am Kapital hängt.
 pub fn firm_value(
     data: &GameData,
@@ -543,11 +547,15 @@ fn resolve_siege(
         siege.course_days[course] += 1;
         stats.course_days[course] += 1;
     }
-    // Mit Orbitalhoheit geht der Nachschub an Bord zur Truppe am Boden.
+    // Mit Orbitalhoheit geht der Nachschub an Bord zur Truppe am Boden, bis auf das, was
+    // die Verbände, die noch an Bord sind, in `ABOARD_RESERVE_DAYS` Tagen verzehren.
     if squadron.view.control && siege.army > 0.0 {
+        let ration = data.balance.siege.army_idle_supply * ABOARD_RESERVE_DAYS;
         for fleet in &squadron.fleets {
             if let Some(force) = embarked.get_mut(fleet) {
-                siege.army_supply += std::mem::take(&mut force.supply);
+                let keep = force.supply.min(force.troops.max(0.0) * ration);
+                siege.army_supply += force.supply - keep;
+                force.supply = keep;
             }
         }
         embarked.retain(|_, force| force.troops > 0.0 || force.supply > 0.0);
@@ -752,6 +760,11 @@ pub fn run_day(
         if !sieges.pending.iter().any(|due| due.planet == planet) {
             tell_phase(galaxy, sieges, chronicle, planet, tick);
         }
+    }
+    // Truppen an Bord zehren von ihrem Nachschub; im Hafen füllt der Staat ihn auf.
+    if !sieges.embarked.is_empty() {
+        let carriers = orbit.carriers(galaxy, diplomacy, sieges);
+        super::orders::feed_embarked(data, economy, sieges, chronicle, &carriers, tick);
     }
     // Stillstand: sofort auf den Stand des Tages, danach klingt er von selbst ab.
     let decay = 1.0 - data.balance.siege.disrupt_decay;
@@ -1172,7 +1185,7 @@ mod tests {
             FleetId(0),
             Embarked {
                 troops: 17.0,
-                supply: 100.0,
+                supply: 3000.0,
             },
         );
         let mut days = 0;

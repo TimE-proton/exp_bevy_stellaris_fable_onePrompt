@@ -364,12 +364,14 @@ mod tests {
         panic!("die Welt fiel nicht in der Frist");
     }
 
+    /// Schifft Truppen ein, mit Nachschub für die längste Belagerung der Prüfungen: An
+    /// Bord zehren sie davon.
     fn embark(scene: &mut Scene, fleet: FleetId, troops: f64) {
         scene.state.sieges.embarked.insert(
             fleet,
             Embarked {
                 troops,
-                supply: 0.0,
+                supply: 1000.0 * troops,
             },
         );
     }
