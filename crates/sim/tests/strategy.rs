@@ -302,7 +302,8 @@ fn behaviour_identifies_archetype() {
 }
 
 /// Zwei Gemeinschaften, die nebeneinander bestehen, ohne dass eine nachgibt: Im Endkampf
-/// schlägt die KI zu, und der Krieg endet mit der Unterwerfung dessen, der zurückliegt.
+/// schlägt die KI zu, und der Krieg endet mit der Unterwerfung dessen, der deutlich
+/// zurückliegt, oder ohne Sieger damit, dass der Schwächere sich dem Stärkeren unterstellt.
 /// Das gilt auch, wenn die andere Seite nie verhandelt (ein Verweigerer nach Drehbuch).
 /// Klein gerechnet: zwei Gemeinschaften, kurze Fristen.
 #[test]
@@ -324,9 +325,18 @@ fn a_stalemate_of_two_ends_in_the_last_stand() {
         assert_eq!(end_entries(&sim), 1);
         assert_eq!(money_drift(sim.world()), Some(0));
         if holdout {
-            // Der Verweigerer hat nichts beantwortet: Er wurde unterworfen, oder er hat
-            // die KI im Endkampf unterworfen.
-            assert!(diplomacy(&sim).tally.subjugations >= 1);
+            // Der Verweigerer hat nichts beantwortet: Er wurde unterworfen, er hat die KI
+            // im Endkampf unterworfen, oder der Endkampf endete ohne Sieger, und der
+            // Schwächere stellte sich unter den Stärkeren.
+            let diplomacy = diplomacy(&sim);
+            assert!(
+                diplomacy.tally.subjugations >= 1
+                    || sim
+                        .polities()
+                        .list
+                        .iter()
+                        .any(|polity| diplomacy.overlord_of(polity.id).is_some())
+            );
         }
     }
 }

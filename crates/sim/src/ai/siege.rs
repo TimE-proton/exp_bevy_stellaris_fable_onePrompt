@@ -1300,6 +1300,14 @@ fn run_campaign(
             }
         }
         CampaignStage::March => {
+            if fleet.min_fuel() < crate::fleet::DRY_FUEL
+                && !supply_port(sit.galaxy, sit.diplomacy, id, fleet.system)
+            {
+                // Leer gefahren unterwegs: Der Feldzug ist zu Ende, die Flotte schleppt sich
+                // in den nächsten eigenen Hafen.
+                give_up(plan, hand, false, false);
+                return;
+            }
             if fleet.system != target.system
                 && docked_in(fleet.system)
                 && supply_port(sit.galaxy, sit.diplomacy, id, fleet.system)

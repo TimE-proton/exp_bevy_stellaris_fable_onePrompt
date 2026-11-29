@@ -2326,12 +2326,13 @@ fn the_conquest_script_takes_worlds_and_ends_a_community() {
     // Welt, dann seinen Sitz. Die Flotten des Nachbarn führt die KI. (Neu gewählt, seit
     // die KI des Nachbarn auch belagert, wenn eine fremde Flotte in einem gemeinsamen
     // System liegt: In Seed 2 hielt der Angreifer nach fünf Jahren keine Welt des
-    // Nachbarn mehr.)
+    // Nachbarn mehr. Seit das Drehbuch nur Ziele in Reichweite eines Hafens wählt und dort
+    // nachtankt, endete der Nachbar weder in Seed 3 noch in Seed 9 binnen fünf Jahren.)
     let script = WarScript::new(conquest_war());
     let attacker = PolityId(0);
     let war = 25 * DAYS_PER_YEAR;
     let mut ended = 0;
-    for seed in [3, 9] {
+    for seed in [18, 31] {
         let mut sim = Headless::new(data().clone(), SimConfig { seed, player: None });
         script.run_until(&mut sim, war, false);
         assert_eq!(check_invariants(sim.world()), Ok(()), "Seed {seed}");

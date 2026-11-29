@@ -661,6 +661,42 @@ fn shelter_port(
     .unwrap_or(at)
 }
 
+/// Ein Umweg um Systeme mit Gegnern darf höchstens so viel länger sein als der kürzeste
+/// Weg: Mit leerem Tank schleppt sich die Flotte, und jeder Umweg kostet Tage.
+const DETOUR_RATIO: f32 = 1.5;
+
+/// Schickt die Flotte nach `to`, um die Systeme herum, für die `avoid` gilt (außer Start
+/// und Ziel), wenn der Umweg höchstens [`DETOUR_RATIO`] des kürzesten Wegs misst; sonst
+/// geradewegs.
+fn move_around_if_short(
+    sit: &Situation,
+    open: &[bool],
+    hand: &mut Hand,
+    fleet: &Fleet,
+    to: SystemId,
+    avoid: impl Fn(SystemId) -> bool + Copy,
+) {
+    let from = fleet.route.first().copied().unwrap_or(fleet.system);
+    let roads = roads_from(sit.galaxy, open, fleet.system);
+    let (direct, _) = sit
+        .galaxy
+        .distances_from(from, |system| roads[system.index()]);
+    let (around, _) = sit.galaxy.distances_from(from, |system| {
+        roads[system.index()] && (system == to || system == from || !avoid(system))
+    });
+    if around[to.index()] <= DETOUR_RATIO * direct[to.index()] {
+        hand.move_fleet_around(sit.galaxy, open, fleet, to, move |system| {
+            system != to && system != from && avoid(system)
+        });
+    } else {
+        hand.move_fleet(fleet, to);
+    }
+}
+
+/// Unter diesem Tankinhalt bekommt eine Flotte, die ohne Marschbefehl in einem Hafen liegt,
+/// dort offenbar nichts: Einen Tag im Hafen füllt den Tank um mehr.
+const STRANDED_FUEL: f32 = 0.01;
+
 /// Vereinigt eigene Flotten, die einsatzbereit und ohne Marschbefehl im selben System
 /// liegen: jede kleinere mit der größten dort. Gibt zurück, welche Flotten dadurch heute
 /// gebunden sind.
@@ -761,8 +797,13 @@ fn lead_in_peace(
         hand.set_stance(fleet, Stance::Escort);
         hand.set_orders(fleet, fleet.formation, Doctrine::Balanced);
         let at = fleet.system.index();
-        // Ein neues Schiff fasst erst Treibstoff, bevor es zur Flotte stößt.
-        if fleet.route.is_empty() && theatre.bases[at] && fleet.min_fuel() < FUEL_TO_SAIL {
+        // Ein neues Schiff fasst erst Treibstoff, bevor es zur Flotte stößt; aber nur, wo
+        // der Hafen ihm etwas verkauft: Leer in einem fremden Hafen, der nichts hergibt,
+        // läge es sonst für immer.
+        let refuels = fleet.min_fuel() >= STRANDED_FUEL
+            || supply_base(sit.galaxy, sit.diplomacy, fleet.owner, fleet.system);
+        if fleet.route.is_empty() && theatre.bases[at] && fleet.min_fuel() < FUEL_TO_SAIL && refuels
+        {
             continue;
         }
         let needs_yard = muster || fleet.ships.iter().any(|ship| ship.is_damaged(sit.data));
@@ -1007,9 +1048,15 @@ fn lead_at_war(
 
         // Der Gegner liegt schon im selben System: Das Gefecht beginnt heute. Zu befehlen
         // bleibt nur, wie die Flotte kämpft.
+        // Liegt sie dort aber leer gefahren fern jedem eigenen Hafen, und es kommt zu
+        // keinem Gefecht, macht sie sich auf den Weg (siehe unten).
+        let stranded = fleet.min_fuel() < crate::fleet::DRY_FUEL
+            && !supply_base(sit.galaxy, sit.diplomacy, id, at);
         if fleet.route.is_empty() && standing.contains(&at) {
             hand.set_orders(fleet, fleet.formation, doctrine_for(chances(at)));
-            continue;
+            if !stranded {
+                continue;
+            }
         }
 
         let (ammo, fuel) = fleet.supply(data);
@@ -1020,6 +1067,26 @@ fn lead_at_war(
         let (distance, _) = sit
             .galaxy
             .distances_from(at, |system| roads[system.index()]);
+        // Leer gefahren in einem Hafen, der ihr nichts verkauft (etwa einem verbündeten,
+        // dessen Markt keinen Treibstoff hat): in den nächsten eigenen Hafen, statt dort
+        // für immer liegen zu bleiben.
+        let own_port =
+            |index: usize| supply_base(sit.galaxy, sit.diplomacy, id, SystemId::from_index(index));
+        if fleet.route.is_empty()
+            && fleet.min_fuel() < crate::fleet::DRY_FUEL
+            && !own_port(at.index())
+        {
+            let port = nearest(&distance, |index| own_port(index) && clear(index))
+                .or_else(|| nearest(&distance, own_port));
+            if let Some(port) = port {
+                plan.operations.remove(&fleet.id);
+                hand.set_stance(fleet, Stance::Escort);
+                move_around_if_short(sit, &theatre.open, hand, fleet, port, |system| {
+                    !clear(system.index())
+                });
+                continue;
+            }
+        }
         // Führt der Weg dorthin an keinem Gegner vorbei? Marschiert wird immer auf dem
         // kürzesten Weg.
         let way_clear = |index: usize| {
@@ -1147,11 +1214,11 @@ fn lead_at_war(
             } else {
                 hand.set_stance(fleet, Stance::Escort);
                 // Auch mit leerem Tank: Die Flotte schleppt sich nur, aber wer fern jedem
-                // Hafen liegen bleibt, kommt nie wieder zu Vorräten. Wo es geht, um Systeme
-                // mit Gegnern herum: Sonst träfe sie dort auf sie, wiche zurück und käme
-                // wieder, mit leerem Tank Gefecht um Gefecht.
-                hand.move_fleet_around(sit.galaxy, &theatre.open, fleet, refit.target, |system| {
-                    system != refit.target && system != at && !clear(system.index())
+                // Hafen liegen bleibt, kommt nie wieder zu Vorräten. Um Systeme mit Gegnern
+                // herum, wenn der Umweg kurz ist: Sonst träfe sie dort auf sie, wiche zurück
+                // und käme wieder, mit leerem Tank Gefecht um Gefecht.
+                move_around_if_short(sit, &theatre.open, hand, fleet, refit.target, |system| {
+                    !clear(system.index())
                 });
                 continue;
             }

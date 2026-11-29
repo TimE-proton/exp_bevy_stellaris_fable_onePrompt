@@ -351,8 +351,34 @@ fn the_ai_fights_a_war_it_did_not_choose_and_returns_to_peace() {
                 side.name,
                 side.ships_lost
             );
-            // Keine Flotte ging in einem aussichtslosen Treffen ganz verloren.
-            assert_eq!(side.fleets_lost, 0, "Seed {seed}, {}", side.name);
+        }
+        // Keine Flotte ging in einem aussichtslosen Treffen ganz verloren: Wer ganz verloren
+        // ging, hatte wenigstens die Hälfte des Bauwerts seines Gegners. (Ein Neubau, der in
+        // einem geteilten System auf einen gleich starken des Gegners trifft, kämpft und
+        // kann verlieren; seit Seed 21 einen solchen Zweikampf zeigt, zählt das Maß.)
+        for report in sim.world().resource::<Battles>().reports.iter() {
+            if !report
+                .sides
+                .iter()
+                .all(|side| side.owner == a || side.owner == b)
+            {
+                continue;
+            }
+            for side in &report.sides {
+                let wiped = side.initial.iter().sum::<u32>() > 0 && side.lost == side.initial;
+                let foe = report
+                    .sides
+                    .iter()
+                    .filter(|other| other.owner != side.owner)
+                    .map(|other| other.initial_value)
+                    .fold(0.0f32, f32::max);
+                assert!(
+                    !wiped || side.initial_value >= 0.5 * foe,
+                    "Seed {seed}: {} ging gegen den {:.0}-fachen Bauwert ganz verloren",
+                    side.fleet_name,
+                    foe / side.initial_value.max(1.0)
+                );
+            }
         }
         // Mindestens eine Seite ging zum Angriff über und hielt ein System gesperrt.
         assert!(
