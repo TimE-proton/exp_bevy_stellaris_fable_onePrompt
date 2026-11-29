@@ -222,7 +222,7 @@ dunkel noch offen; ein übersprungener Schritt ist ein heller grauer Ring.
 | 2 Die eigene Welt | die eigene Welt selbst wählen (Karte, Liste oder der Name der Gemeinschaft rechts), Reiter „Übersicht“ |
 | 3 Der Markt | Reiter „Markt“; ein Gut im Preisdiagramm ein- oder ausblenden |
 | 4 Produktion und Ketten | Reiter „Produktion“ einer eigenen Welt; Fenster „Ketten“ |
-| 5 Eine neue Welt | eine freie Welt im eigenen oder einem Nachbarsystem in der Übersicht wählen; „Kolonie gründen“ |
+| 5 Eine neue Welt | eine freie Welt im eigenen oder einem Nachbarsystem wählen; in ihrer Übersicht „Kolonie gründen“ |
 | 6 Die Zeit | die Zeit laufen lassen, bis fünf Tage vergangen sind |
 | 7 Forschung | Fenster „Forschung“; ein Forschungsziel wählen |
 | 8 Flotten | Fenster „Flotten“; ein Schiff bestellen oder eine Flotte bewegen |
@@ -296,13 +296,22 @@ Das Menü der Partie (Esc, auch in der Schlacht- und der Orbitansicht) bietet �
   zeigt darunter die vorhandenen benannten Stände; „Name übernehmen“ setzt einen davon ins
   Feld. Der Dateiname folgt dem Namen: klein geschrieben, Umlaute umschrieben (ä → ae, ß →
   ss), alles außer Buchstaben, Ziffern und Bindestrich wird zum Unterstrich, also wird
-  „Krieg im Norden“ zu `saves/krieg_im_norden.ron`. Gibt es den Stand schon, fragt
-  „Überschreiben?“ nach.
-- **„Laden“** (F8, auch im Hauptmenü) listet alle Stände, den jüngsten zuerst: Name, Farbe
+  „Krieg im Norden“ zu `saves/krieg_im_norden.ron`. Gibt es die Datei schon, fragt
+  „Überschreiben?“ nach und nennt den Stand, der darin steht (verschiedene Namen wie
+  „Krieg 2“ und „KRIEG!2“ ergeben dieselbe Datei). Ein übernommener Name überschreibt genau
+  den Stand, von dem er kommt, solange er im Feld nicht geändert wird. F6 schließt das
+  Fenster wieder, F8 wechselt zu „Laden“; beides auch, während das Namensfeld den Fokus
+  hat.
+- **„Laden“** (F8, auch im Hauptmenü; Esc schließt dort erst die Rückfrage, dann die Liste)
+  listet alle Stände, den jüngsten zuerst: Name, Farbe
   und Name der eigenen Gemeinschaft, Datum der Partie mit gespielten Jahren, Ausgang, wenn
   die Partie schon entschieden ist, Seed und wann gespeichert wurde (Uhrzeit in UTC). Ein
-  Stand aus einer anderen Fassung des Spiels (anderes Speicherformat) oder eine unlesbare
-  Datei steht grau mit dem Grund darunter und lässt sich nicht laden, aber löschen.
+  Stand aus einer anderen Fassung des Spiels (anderes Speicherformat), eine unlesbare
+  Datei und eine beschädigte oder unvollständige (etwa abgeschnitten, weil sie nur halb
+  kopiert wurde) stehen grau mit dem Grund darunter und lassen sich nicht laden, aber
+  löschen. Scheitert das Laden erst am Inhalt, meldet das Spiel „… ist beschädigt oder
+  unvollständig“, zeigt die Datei von da an grau, und „Weiterspielen“ wählt sie nicht
+  wieder. Tragen zwei Stände denselben Namen, steht der Dateiname dahinter.
   „Löschen“ fragt vorher nach. Sind seit dem letzten Speichern oder Laden ganze Tage der
   laufenden Partie vergangen, fragt „Fortschritt verwerfen?“, ehe ein anderer Stand sie
   ersetzt.

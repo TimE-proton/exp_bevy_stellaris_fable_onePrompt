@@ -497,6 +497,8 @@ fn a_newcomer_follows_the_tutorial_from_the_menu_to_the_end() {
             .tutorial
             .ticked(tutorial::Goal::FreeWorld)
     );
+    // Vom vorigen Schritt steht noch „Produktion“; der Knopf steht in der Übersicht.
+    game.click_on("Übersicht");
     game.click_on("Kolonie gründen");
 
     // 6 Die Zeit: laufen lassen, bis fünf Tage vergangen sind; danach steht sie wieder.

@@ -145,7 +145,7 @@ pub const STEPS: [Step; 12] = [
                drücken Sie in ihrer Übersicht „Kolonie gründen“. Die Siedler kommen von der \
                Hauptwelt, die Gründung bezahlt der Staat.",
         goals: &[
-            (Goal::FreeWorld, "eine freie Welt in der Übersicht gewählt"),
+            (Goal::FreeWorld, "eine freie Welt gewählt"),
             (Goal::Colony, "„Kolonie gründen“ gedrückt"),
         ],
         pauses: true,
@@ -438,7 +438,8 @@ impl TutorialUi {
                 .is_some_and(|chart| *chart != seen.chart),
             Goal::ProductionTab => seen.tab == LeftTab::Production && seen.own_world,
             Goal::ChainsOpen => seen.chains,
-            Goal::FreeWorld => seen.tab == LeftTab::Overview && seen.free_world,
+            // Gleich in welchem Reiter: Der Knopf steht in der Übersicht, das sagt der Text.
+            Goal::FreeWorld => seen.free_world,
             Goal::Colony => self.sent.contains(&Sent::Claim),
             Goal::TimeRuns => !seen.paused,
             Goal::DaysPassed => seen.day >= base.day + DAYS_TO_PASS,

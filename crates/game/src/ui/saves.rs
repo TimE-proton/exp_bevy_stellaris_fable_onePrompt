@@ -902,7 +902,10 @@ mod tests {
             game.key(KeyCode::F8);
             game.frames(4);
             fits(&mut game, LOAD_TITLE, size);
-            game.click_on(&row_button(REMOVE, "Stand mit einem recht langen Namen 3"));
+            // Die oberste Zeile: Welche das ist, hängt an der Sekunde des Speicherns, und eine
+            // weiter unten kann außerhalb der Rollfläche liegen.
+            let top = ui(&mut game).entries()[0].title();
+            game.click_on(&row_button(REMOVE, &top));
             game.frames(3);
             fits(&mut game, DELETE_TITLE, size);
             game.click_on(NO);

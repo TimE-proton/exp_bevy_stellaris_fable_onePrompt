@@ -206,6 +206,9 @@ pub fn tech_window(
             // Platz, den das Fenster hat (links des Begleiters der Einführung nur ein Teil des
             // Bildschirms), nicht der ganze Bildschirm: Sonst schneidet der Rand die letzte
             // Spalte ab, statt dass sie sich hereinrollen lässt.
+            // Feste Leisten statt schwebender: Dass rechts noch eine Spalte wartet, soll man
+            // sehen, ohne erst mit der Maus darüberzufahren.
+            ui.spacing_mut().scroll = egui::style::ScrollStyle::solid();
             egui::ScrollArea::both()
                 .id_salt("forschung")
                 .max_width((area.width() - 40.0).max(240.0))
