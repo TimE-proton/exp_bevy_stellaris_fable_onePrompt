@@ -1422,12 +1422,35 @@ Dossiers). Die Wahl wird ein Plan für `plan_years`:
 Wie verschieden die Grundhaltungen handeln, zeigt `cargo sweep` (Tabelle „Verhalten je
 wahrer Grundhaltung“, mit dem Merkmal `reveal` in `crates/headless`), und wie gut die
 Beobachter sie erkennen, die Zeile „Einschätzungen freier Gemeinschaften“ (Treffer in
-den Jahren 45 bis 120 und je Grundhaltung, mit einer Warnung unter 40 % im Jahr 60).
-Drei Spieler nach Drehbuch stehen als `--preset diplomat` (sucht die Vereinigung, nie
-Krieg), `--preset eroberer` (greift vom Jahr 20 an schwache Nachbarn mit dem Ziel der
-Unterwerfung an und führt seine Flotten selbst) und `--preset verweigerer` (schlägt nie
-etwas vor und antwortet nie) bereit; die KI behandelt sie wie jede andere Gemeinschaft.
-Der Sweep warnt, wenn Gemeinschaft 0 in mehr als 60 % der Partien überdauert.
+den Jahren 45 bis 120 und je Grundhaltung, mit einer Warnung unter 40 % im Jahr 60) und
+die Zeilen „Einschätzungen am Ende“ (auch getrennt nach freien Gründern, Untergeordneten
+und Abgespaltenen, mit ihren Verwechslungen). Drei Spieler nach Drehbuch stehen bereit;
+die KI behandelt sie wie jede andere Gemeinschaft, besondere Regeln für sie gibt es
+nicht:
+
+- `--preset diplomat` sucht die Vereinigung und führt nie Krieg: Verträge Stufe um Stufe
+  mit den kulturell Nächsten, Anteilstausch, die Vereinigung unter eigener Führung oder,
+  ist der Partner um ein Viertel stärker, unter dessen Führung; Schutz für Kleine und für
+  bedrohte Partner unter Nichtangriff, die weniger als halb so stark sind. Zur
+  Abschreckung hält sie ihre Flotte vom Jahr 30 an auf dem Vierfachen der Startflotte.
+  Erklärt ihr jemand den Krieg, bietet sie Frieden an, ohne Bedingungen oder, wenn sie
+  vorn liegt, gegen Tribut (Welten nimmt sie nie); Tribut zahlt sie ab 4 Punkten
+  Rückstand, Welten tritt sie erst ab 8 ab, und unterwirft sich erst ab 40. Klein und
+  bedroht sucht sie Schutz beim stärksten Partner unter Verteidigung oder Union.
+- `--preset eroberer` greift vom Jahr 20 an den schwächsten seiner drei nächsten Nachbarn
+  mit dem Ziel der Unterwerfung an, sobald seine Flotte dessen geschätzte erreicht, und
+  führt seine Flotten selbst. Nach zwei Jahren mit Vorsprung nimmt er Tribut, ein Krieg,
+  der nach vier Jahren nichts einbringt, endet ohne Bedingungen, und zwischen zwei
+  Kriegen erholt er sich, bis die Kriegsmüdigkeit unter 40 liegt. Den Rücken hält er
+  sich mit Handel und Nichtangriff frei; einem Vertragspartner, den er angreifen will,
+  kündigt er vorher.
+- `--preset verweigerer` schlägt nie etwas vor und antwortet nie.
+
+Der Sweep nennt, was aus Gemeinschaft 0 wurde (führt den überdauernden Verbund, ist sein
+Schützling, ist in ihm aufgegangen, ist sein Vasall), und warnt, wenn sie in mehr als
+80 % der Partien überdauert: Ein guter Spieler soll meist bestehen, aber nicht, weil
+niemand ihn herausfordert. `cargo headless run --trace` gibt statt der letzten Einträge
+jeden Eintrag der Chronik zu Diplomatie, Krieg und Ende über die ganze Partie aus.
 
 Das Lesemodell für die Oberfläche ist `sim::diplomacy::view`: `relation_view` und
 `overview` zeigen je Paar, was der Betrachter wissen darf (Stufenleiter mit Gründen,
@@ -1459,13 +1482,24 @@ Jahre) und je wahrer Grundhaltung, und schreibt all das in die CSV (`ending`,
 
 Welches Ende eine Partie nimmt, folgt aus der Mischung der Haltungen: Wo Kooperative den
 Ton angeben, wachsen Verbünde durch Vereinigung zusammen; wo Expansionistische und
-Misstrauische überwiegen, wiegt die Eroberung schwerer. Gemessen über 16 Seeds und 250
-Jahre (`cargo sweep --seeds 0..16 --years 250`): Ohne Spieler endet jede Partie
-(Metamorphose 5, Auslöschung 11, zwischen den Jahren 75 und 155, im Median 104), ebenso
-mit jedem der drei Spieler nach Drehbuch (`--preset diplomat`, `eroberer`,
-`verweigerer`: je 16 von 16, spätestens im Jahr 169). Der Spieler nach Drehbuch
-überdauert als Diplomat in 4, als Eroberer in 1 und als Verweigerer in 4 der 16
-Partien.
+Misstrauische überwiegen, wiegt die Eroberung schwerer. Gemessen über 250 Jahre:
+
+| Lauf | Partien | Metamorphose | Auslöschung | Jahr (frühestens, Median, spätestens) | Gemeinschaft 0 |
+|---|---|---|---|---|---|
+| ohne Spieler (`--seeds 0..32`) | 32 | 14 | 18 | 79, 110, 229 | – |
+| `--preset diplomat` (`0..16`) | 16 | 12 | 4 | 67, 95, 150 | führt 12, aufgegangen 2, Vasall 0 |
+| `--preset eroberer` | 16 | 1 | 15 | 77, 119, 183 | führt 5, Vasall 11 |
+| `--preset verweigerer` | 16 | 8 | 8 | 109, 136, 180 | führt 0, Vasall 14 |
+
+Jede Partie endet genau einmal. Ohne Spieler enden 48 % der Friedensschlüsse ohne
+Bedingungen, 26 % mit Tribut oder Abtretung, 19 % mit Unterwerfung und 7 % durch Diktat.
+Die Dossiers nennen am Ende in 47 % die wahre Grundhaltung zuerst (im Jahr 60 in 51 %,
+Zufall 25 %). Vorher (Meilenstein 6) gewann der Diplomat nach Drehbuch nur in 5 von 16
+Partien die Metamorphose und überdauerte in 4, der Eroberer in 1; ohne Spieler endeten
+58 % der Kriege ohne Bedingungen, und die Dossiers trafen am Ende zu 39 %. Der
+Verweigerer überdauerte vorher in 4 bis 6 Partien, weil im Endkampf schon ein knapper
+Vorsprung entschied; seit dort ohne deutlichen Vorsprung die Macht entscheidet, wird er
+Vasall des Stärkeren.
 
 ## Stand
 
