@@ -26,7 +26,7 @@ use crate::clock::DAYS_PER_MONTH;
 use crate::command::CommandQueue;
 use crate::data::{DefenseRow, GameData};
 use crate::economy::to_credits;
-use crate::fleet::{Fleet, Stance, fleet_claim, supply_port};
+use crate::fleet::{Fleet, Stance, fleet_claim, supply_base, supply_port};
 use crate::ids::{PlanetId, PolityId, SystemId};
 use crate::rng::{Domain, Rng};
 use crate::siege::orbit::{berths_of, fleet_firepower};
@@ -1124,7 +1124,12 @@ fn release(sit: &Situation, plan: &mut MilitaryPlan, hand: &mut Hand, id: Polity
     plan.campaign = None;
     plan.campaign_end = sit.day;
     hand.set_stance(fleet, Stance::Escort);
-    if let Some(port) = last_port(sit, id, &bases(sit, id), fleet.system) {
+    // Ein eigener Hafen: Nur dort gehen Truppen an Bord wieder an Land.
+    let own: Vec<SystemId> = bases(sit, id)
+        .into_iter()
+        .filter(|system| supply_base(sit.galaxy, sit.diplomacy, id, *system))
+        .collect();
+    if let Some(port) = last_port(sit, id, &own, fleet.system) {
         let enemies: Vec<PolityId> = sit.diplomacy.enemies_of(id).collect();
         let foes = foes_by_system(sit, id, &enemies);
         let open = sit.diplomacy.access_map(sit.galaxy, sit.data, id);
@@ -2811,9 +2816,10 @@ mod tests {
                 .pending
                 .iter()
                 .find_map(|queued| match queued.command {
-                    crate::command::SimCommand::MoveFleet { fleet, to } if fleet == FleetId(0) => {
-                        Some(to)
-                    }
+                    crate::command::SimCommand::MoveFleet {
+                        fleet: FleetId(0),
+                        to,
+                    } => Some(to),
                     _ => None,
                 })
                 .expect("ein Marschbefehl");

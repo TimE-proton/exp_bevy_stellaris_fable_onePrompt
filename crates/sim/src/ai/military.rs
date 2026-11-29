@@ -1193,6 +1193,28 @@ fn lead_at_war(
             continue;
         }
 
+        // Truppen an Bord, die kein Feldzug mehr braucht, gehen zuerst in einem eigenen
+        // Hafen an Land (`siege::land_idle_troops`): Ein verbündeter Hafen nimmt sie nicht
+        // auf, und auf einer Unternehmung fehlten sie der Verteidigung.
+        let idle_troops = plan.campaign.is_none()
+            && sit.day >= plan.campaign_end + levers.siege.land_after_days
+            && sit
+                .sieges
+                .embarked
+                .get(&fleet.id)
+                .is_some_and(|force| force.troops > 0.0);
+        if idle_troops && !sit.galaxy.owns_planet_in(id, at) {
+            let home_port = nearest(&distance, |index| {
+                theatre.bases[index] && sit.galaxy.owns_planet_in(id, SystemId::from_index(index))
+            });
+            if let Some(port) = home_port {
+                plan.operations.remove(&fleet.id);
+                hand.set_stance(fleet, Stance::Escort);
+                hand.move_fleet(fleet, port);
+                continue;
+            }
+        }
+
         // Ein neues Schiff fasst erst Treibstoff.
         let fuelling =
             fleet.route.is_empty() && theatre.bases[at.index()] && fleet.min_fuel() < FUEL_TO_SAIL;

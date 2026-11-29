@@ -1100,7 +1100,7 @@ ohne Zufall; Prognose, Tests und Partie rufen dieselbe.
 - **Truppen an Bord** zehren täglich von ihrem Nachschub, je Verband
   `army_idle_supply` Verbandstage wie eine Truppe am Boden ohne Gefecht. Liegt ihre
   Flotte in einem Hafen (eigen oder verbündet, nicht blockiert, nicht im Gefecht), kauft
-  der Staat den Nachschub am Markt des Systems auf `supply_days_cap` Tage nach, aus dem
+  der Staat den Nachschub am Markt des Systems auf `aboard_supply_days` Tage nach, aus dem
   Rüstungsetat wie beim Einschiffen. Ist er aufgebraucht, schmilzt die Truppe um
   `strand_rate` je Tag; dass die letzte Ration verzehrt ist, meldet die Chronik. Hält die
   Flotte den Orbit über eigenen Truppen am Boden, geht ihr Nachschub zu ihnen, bis auf

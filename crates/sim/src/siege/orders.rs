@@ -265,7 +265,7 @@ fn buy_supply(
 /// Tagesbeginn: Truppen an Bord zehren von ihrem Nachschub, je Verband und Tag
 /// `army_idle_supply` Verbandstage wie eine Truppe am Boden ohne Gefecht. Liegt ihre
 /// Flotte in einem Hafen ([`Carrier::port`]), füllt der Staat den Nachschub vorher am
-/// Markt des Systems auf `supply_days_cap` Tage auf, soweit Ware und Rüstungsetat
+/// Markt des Systems auf `aboard_supply_days` Tage auf, soweit Ware und Rüstungsetat
 /// reichen. Fehlt er, schmilzt die Truppe um `strand_rate` je Tag; dass die letzte
 /// Ration verzehrt ist, meldet die Chronik. Gibt die verlorenen Verbände zurück.
 pub fn feed_embarked(
@@ -287,7 +287,7 @@ pub fn feed_embarked(
             continue;
         }
         let need = troops * balance.army_idle_supply;
-        let full = troops * balance.supply_days_cap as f64;
+        let full = troops * balance.aboard_supply_days.min(balance.supply_days_cap) as f64;
         let bought = if carrier.port && supply < full - need {
             buy_supply(
                 data,
@@ -802,8 +802,11 @@ mod tests {
         scene.day();
         let force = aboard(&scene);
         assert_eq!(force.troops, troops);
-        assert!(force.supply > 30.0 * troops, "{force:?}");
-        assert!(force.supply <= balance.supply_days_cap as f64 * troops);
+        assert!(
+            force.supply > 0.5 * balance.aboard_supply_days as f64 * troops,
+            "{force:?}"
+        );
+        assert!(force.supply <= balance.aboard_supply_days as f64 * troops);
         assert!(scene.state.economy.treasury(ME) < treasury);
         assert_eq!(scene.money(), money);
     }
