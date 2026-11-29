@@ -266,8 +266,9 @@ fn buy_supply(
 /// `army_idle_supply` Verbandstage wie eine Truppe am Boden ohne Gefecht. Liegt ihre
 /// Flotte in einem Hafen ([`Carrier::port`]), füllt der Staat den Nachschub vorher am
 /// Markt des Systems auf `aboard_supply_days` Tage auf, soweit Ware und Rüstungsetat
-/// reichen. Fehlt er, schmilzt die Truppe um `strand_rate` je Tag; dass die letzte
-/// Ration verzehrt ist, meldet die Chronik. Gibt die verlorenen Verbände zurück.
+/// reichen. Fehlt er, schmilzt die Truppe um `strand_rate` je Tag, außer im eigenen Hafen
+/// ([`Carrier::home`]), wo sie von der Welt lebt; dass die letzte Ration verzehrt ist,
+/// meldet die Chronik einmal je Hunger. Gibt die verlorenen Verbände zurück.
 pub fn feed_embarked(
     data: &GameData,
     economy: &mut Economy,
@@ -306,28 +307,55 @@ pub fn feed_embarked(
         force.supply += bought;
         if force.supply < need {
             force.supply = 0.0;
+            // Im eigenen Hafen leben die Truppen von der eigenen Welt, auch wenn der Markt
+            // nichts hergibt: Dort schmilzt keine Truppe.
+            if carrier.home {
+                continue;
+            }
             let stranded = troops * balance.strand_rate;
             force.troops = (troops - stranded).max(0.0);
             lost += troops - force.troops;
+            // Die Chronik meldet den Hunger einmal, auch wenn die Truppe schon ohne
+            // Nachschub an Bord ging.
+            if sieges.hungry.insert(carrier.fleet) {
+                chronicle.push(
+                    tick,
+                    ChronicleKind::War,
+                    Some(carrier.owner),
+                    Some(carrier.system),
+                    format!(
+                        "An Bord von {} ist kein Nachschub mehr: Bis die Flotte einen Hafen erreicht, schmilzt die Truppe.",
+                        carrier.name
+                    ),
+                );
+            }
             continue;
         }
         force.supply -= need;
-        if force.supply < need {
-            chronicle.push(
-                tick,
-                ChronicleKind::War,
-                Some(carrier.owner),
-                Some(carrier.system),
-                format!(
-                    "An Bord von {} geht der Nachschub zu Ende: Bis die Flotte einen Hafen erreicht, schmilzt die Truppe.",
-                    carrier.name
-                ),
-            );
+        if force.supply < need && !carrier.home {
+            if sieges.hungry.insert(carrier.fleet) {
+                chronicle.push(
+                    tick,
+                    ChronicleKind::War,
+                    Some(carrier.owner),
+                    Some(carrier.system),
+                    format!(
+                        "An Bord von {} geht der Nachschub zu Ende: Bis die Flotte einen Hafen erreicht, schmilzt die Truppe.",
+                        carrier.name
+                    ),
+                );
+            }
+        } else if force.supply >= need {
+            sieges.hungry.remove(&carrier.fleet);
         }
     }
     sieges
         .embarked
         .retain(|_, force| force.troops > 0.0 || force.supply > 0.0);
+    let Sieges {
+        hungry, embarked, ..
+    } = sieges;
+    hungry.retain(|fleet| embarked.contains_key(fleet));
     sieges.stats.lost_aboard += lost;
     lost
 }
@@ -809,6 +837,64 @@ mod tests {
         assert!(force.supply <= balance.aboard_supply_days as f64 * troops);
         assert!(scene.state.economy.treasury(ME) < treasury);
         assert_eq!(scene.money(), money);
+    }
+
+    #[test]
+    fn troops_shipped_without_supply_are_reported_once_and_do_not_starve_at_home() {
+        let mut scene = Scene::new();
+        let balance = scene.data.balance.siege.clone();
+        // Ohne jeden Nachschub an Bord, im System des Gegners.
+        scene.state.sieges.assign.clear();
+        embark(&mut scene, 0, 10.0, 0.0);
+        let aboard = |scene: &Scene| scene.state.sieges.embarked[&FleetId(0)].clone();
+        let told = |scene: &Scene| {
+            scene
+                .state
+                .chronicle
+                .entries
+                .iter()
+                .filter(|entry| entry.text.contains("kein Nachschub mehr"))
+                .count()
+        };
+        // Schon am ersten Tag schmilzt die Truppe, und die Chronik sagt es, einmal.
+        scene.day();
+        assert!((aboard(&scene).troops - 10.0 * (1.0 - balance.strand_rate)).abs() < 1e-9);
+        assert_eq!(told(&scene), 1);
+        scene.day();
+        assert_eq!(told(&scene), 1);
+        // Im eigenen Hafen, dessen Markt nichts hergibt, lebt die Truppe von der Welt.
+        let home = scene
+            .state
+            .galaxy
+            .planet(scene.state.polities.get(ME).capital.unwrap())
+            .system;
+        scene.place(0, home);
+        let market = &mut scene.state.economy.markets[home.index()];
+        for (good, _) in &balance.day_bundle_ids {
+            market.stock[good.index()] = 0.0;
+        }
+        let troops = aboard(&scene).troops;
+        let lost = scene.state.sieges.stats.lost_aboard;
+        scene.day();
+        scene.day();
+        assert_eq!(aboard(&scene).troops, troops);
+        assert_eq!(scene.state.sieges.stats.lost_aboard, lost);
+        assert!(
+            scene
+                .state
+                .sieges
+                .find_anomaly(scene.state.galaxy.planets.len())
+                .is_none()
+        );
+        // Eine entgleiste Kennzahl der Verluste an Bord fällt der Prüfung auf.
+        scene.state.sieges.stats.lost_aboard = f64::NAN;
+        assert!(
+            scene
+                .state
+                .sieges
+                .find_anomaly(scene.state.galaxy.planets.len())
+                .is_some()
+        );
     }
 
     #[test]

@@ -976,3 +976,103 @@ fn a_script_mark_holds_only_for_the_war_it_declared() {
     assert!(sim.world().resource::<AiState>().scripted_wars.is_empty());
     checked(&sim);
 }
+
+/// Ein Embargo ist eine öffentliche Tat: Es hinterlässt genau ein Indiz der Art Embargo,
+/// das Aufheben keines.
+#[test]
+fn an_embargo_leaves_exactly_one_public_act() {
+    use sim::diplomacy::evidence::ActKind;
+    let mut sim = game(4);
+    sim.run_days(5);
+    let polities: Vec<PolityId> = sim.polities().alive().map(|polity| polity.id).collect();
+    let (a, b) = polities
+        .iter()
+        .flat_map(|a| polities.iter().map(move |b| (*a, *b)))
+        .find(|(a, b)| {
+            a != b
+                && diplomacy(&sim).relation(*a, *b).is_none_or(|relation| {
+                    !relation.has(TreatyKind::Trade) && !relation.has(TreatyKind::Union)
+                })
+        })
+        .expect("ein Paar ohne Handelsvertrag");
+    let count = |sim: &Headless| {
+        let diplomacy = diplomacy(sim);
+        diplomacy
+            .acts
+            .iter()
+            .chain(diplomacy.pending_acts.iter())
+            .filter(|act| act.kind == ActKind::Embargo && act.actor == a && act.toward == b)
+            .count()
+    };
+    assert_eq!(count(&sim), 0);
+    applied(
+        &mut sim,
+        a,
+        SimCommand::SetEmbargo {
+            target: b,
+            on: true,
+        },
+    );
+    assert_eq!(count(&sim), 1);
+    sim.run_days(3);
+    assert_eq!(count(&sim), 1);
+    applied(
+        &mut sim,
+        a,
+        SimCommand::SetEmbargo {
+            target: b,
+            on: false,
+        },
+    );
+    assert_eq!(count(&sim), 1);
+}
+
+/// Rüstung als stetige Tat: jede freie Gemeinschaft ohne Krieg einmal im Jahr, in ihrem
+/// Monat, und nie in der Gründerzeit und dem Jahr danach.
+#[test]
+fn arming_shows_once_a_year_for_each_free_community_at_peace() {
+    use sim::clock::DAYS_PER_YEAR;
+    use sim::diplomacy::evidence::{ActKind, arming_acts};
+    let mut sim = game(6);
+    sim.run_days(400);
+    let levers = &data().diplomacy.levers;
+    assert!(levers.continuous_evidence);
+    let founding = levers.founding_years * DAYS_PER_YEAR;
+    // In der Gründerzeit und im Jahr danach: nichts.
+    for day in [0, founding, founding + DAYS_PER_YEAR - 1] {
+        let mut early = ground(&sim);
+        early.day = day;
+        assert!(arming_acts(&early).is_empty(), "Tag {day}");
+    }
+    // Mit kurzer Gründerzeit: ein Jahr Monat für Monat.
+    let mut quick = data().clone();
+    quick.diplomacy.levers.founding_years = 0;
+    let base = ground(&sim);
+    let expected: Vec<PolityId> = base
+        .polities
+        .alive()
+        .map(|polity| polity.id)
+        .filter(|id| {
+            base.diplomacy.is_free(*id)
+                && !base.diplomacy.is_at_war(*id)
+                && base.diplomacy.surveyed(*id).econ_share > 0.0
+        })
+        .collect();
+    assert!(expected.len() >= 2, "{expected:?}");
+    let mut seen: Vec<PolityId> = Vec::new();
+    for month in 0..12u64 {
+        let ground = Ground {
+            data: &quick,
+            day: 2 * DAYS_PER_YEAR + month * DAYS_PER_MONTH,
+            ..ground(&sim)
+        };
+        for act in arming_acts(&ground) {
+            assert_eq!(act.kind, ActKind::Arming);
+            assert_eq!(act.actor, act.toward);
+            assert_eq!((5 * act.actor.index() as u64 + 2) % 12, month, "{act:?}");
+            seen.push(act.actor);
+        }
+    }
+    seen.sort();
+    assert_eq!(seen, expected);
+}

@@ -637,6 +637,30 @@ fn nearest(distance: &[f32], accept: impl Fn(usize) -> bool) -> Option<SystemId>
         .map(SystemId::from_index)
 }
 
+/// Der Hafen für eine Flotte in `at`, die nicht in einem liegt (siehe `shelter` in der
+/// Flottenführung): der nächste aus `bases`, zu dem der Weg an keinem Gegner vorbeiführt
+/// (`clear` und `way_clear`), sonst der nächste, an dem keiner steht, sonst der nächste,
+/// an dem keine Flotte aus `lately` steht; sonst bleibt sie in `at`.
+fn shelter_port(
+    distance: &[f32],
+    bases: &[bool],
+    clear: impl Fn(usize) -> bool,
+    way_clear: impl Fn(usize) -> bool,
+    lately: &BTreeSet<SystemId>,
+    at: SystemId,
+) -> SystemId {
+    nearest(distance, |index| {
+        bases[index] && clear(index) && way_clear(index)
+    })
+    .or_else(|| nearest(distance, |index| bases[index] && clear(index)))
+    .or_else(|| {
+        nearest(distance, |index| {
+            bases[index] && !lately.contains(&SystemId::from_index(index))
+        })
+    })
+    .unwrap_or(at)
+}
+
 /// Vereinigt eigene Flotten, die einsatzbereit und ohne Marschbefehl im selben System
 /// liegen: jede kleinere mit der größten dort. Gibt zurück, welche Flotten dadurch heute
 /// gebunden sind.
@@ -1021,16 +1045,7 @@ fn lead_at_war(
         // `rematch_days` im Gefecht stand: Dort wiche die eine der anderen nur wieder aus,
         // Gefecht um Gefecht, auch mit leerem Tank. Sonst bleibt sie, wo sie ist, bis der
         // Hafen wieder frei ist oder das Gefecht so lange zurückliegt.
-        let shelter = || {
-            safe_base(false)
-                .or_else(|| nearest(&distance, |index| theatre.bases[index] && clear(index)))
-                .or_else(|| {
-                    nearest(&distance, |index| {
-                        theatre.bases[index] && !lately.contains(&SystemId::from_index(index))
-                    })
-                })
-                .unwrap_or(at)
-        };
+        let shelter = || shelter_port(&distance, &theatre.bases, clear, way_clear, &lately, at);
         // Wohin eine Flotte geht, die Vorräte fassen oder instand gesetzt werden muss: zu
         // einer Werft, wenn der Tank bis dorthin reicht, sonst erst in den nächsten Hafen.
         let refuge = || {
@@ -1425,5 +1440,61 @@ fn lead_at_war(
         if !fuelling {
             hand.move_fleet(fleet, to);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fleet_seeks_a_free_port_and_never_one_where_a_fleet_it_just_met_lies() {
+        // Vier Systeme in einer Reihe; Häfen in 1, 2 und 3, die Flotte liegt in 0.
+        let distance = [0.0, 1.0, 2.0, 3.0];
+        let bases = [false, true, true, true];
+        let at = SystemId::from_index(0);
+        let none = BTreeSet::new();
+        let system = SystemId::from_index;
+        // Alles frei: der nächste Hafen.
+        assert_eq!(
+            shelter_port(&distance, &bases, |_| true, |_| true, &none, at),
+            system(1)
+        );
+        // In 1 steht ein Gegner: der nächste freie.
+        let foe_in = |taken: &'static [usize]| move |index: usize| !taken.contains(&index);
+        assert_eq!(
+            shelter_port(&distance, &bases, foe_in(&[1]), |_| true, &none, at),
+            system(2)
+        );
+        // Der Weg nach 2 führt an einem Gegner vorbei, der nach 3 nicht.
+        assert_eq!(
+            shelter_port(
+                &distance,
+                &bases,
+                foe_in(&[1]),
+                |index| index != 2,
+                &none,
+                at
+            ),
+            system(3)
+        );
+        // An jedem Hafen steht ein Gegner: der nächste, an dem keine Flotte liegt, mit der
+        // die eigene eben im Gefecht stand.
+        let everywhere = foe_in(&[1, 2, 3]);
+        let lately: BTreeSet<SystemId> = [system(1), system(2)].into_iter().collect();
+        assert_eq!(
+            shelter_port(&distance, &bases, everywhere, |_| true, &lately, at),
+            system(3)
+        );
+        assert_eq!(
+            shelter_port(&distance, &bases, everywhere, |_| true, &none, at),
+            system(1)
+        );
+        // Liegt an jedem eine solche Flotte, bleibt sie, wo sie ist.
+        let all: BTreeSet<SystemId> = (1..4).map(system).collect();
+        assert_eq!(
+            shelter_port(&distance, &bases, everywhere, |_| true, &all, at),
+            at
+        );
     }
 }

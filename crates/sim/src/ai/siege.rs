@@ -1139,6 +1139,14 @@ fn release(sit: &Situation, plan: &mut MilitaryPlan, hand: &mut Hand, id: Polity
     }
 }
 
+/// Der Tankstand, den der Weg über `distance` zum Sammelplatz verlangt, mit Reserve.
+/// Höchstens `ready_supply`: Mehr verlangt auch das Auslaufen nicht, und ein weiter oder
+/// unerreichbarer Sammelplatz hielte die Flotte sonst für immer im Hafen.
+fn leg_fuel(data: &GameData, distance: f32) -> f64 {
+    let need = distance as f64 * data.balance.military.fuel_per_distance as f64 + FUEL_RESERVE;
+    need.min(data.balance.military.ai.ready_supply as f64)
+}
+
 /// Führt den laufenden Feldzug einen Tag weiter.
 fn run_campaign(
     sit: &Situation,
@@ -1195,6 +1203,13 @@ fn run_campaign(
         CampaignStage::Muster => {
             hand.set_stance(fleet, Stance::Escort);
             if !docked_in(staging.system) {
+                // Auch unterwegs wartet ein Feldzug nicht ewig: Bleibt der Sammelplatz
+                // unerreichbar oder verkauft der Hafen keinen Treibstoff, gibt er nach der
+                // doppelten Frist auf, statt Flotte und Truppen an Bord festzuhalten.
+                if waited >= 2 * levers.muster_days {
+                    give_up(plan, hand, false, false);
+                    return;
+                }
                 // Reicht der Tank nicht bis zum Sammelplatz, fasst die Flotte erst im
                 // nächsten Hafen Treibstoff: Nach einer Belagerung, die sie bis an den
                 // Rückweg zum nächsten Hafen ausgeschöpft hat, käme sie sonst leer an.
@@ -1202,9 +1217,7 @@ fn run_campaign(
                 let (lengths, _) = sit
                     .galaxy
                     .distances_from(from, |system| open[system.index()]);
-                let need = lengths[staging.system.index()] as f64
-                    * data.balance.military.fuel_per_distance as f64
-                    + FUEL_RESERVE;
+                let need = leg_fuel(data, lengths[staging.system.index()]);
                 let ports = bases(sit, id);
                 if (fleet.min_fuel() as f64) < need
                     && let Some(port) = last_port(sit, id, &ports, from)
@@ -2783,6 +2796,47 @@ mod tests {
             plan.campaign.map(|campaign| campaign.stage),
             Some(CampaignStage::March)
         );
+    }
+
+    #[test]
+    fn a_muster_away_from_the_staging_world_gives_up_after_twice_the_deadline() {
+        let levers = data().balance.military.ai.siege.clone();
+        // Die Flotte liegt mit fast leerem Tank über dem Ziel, fern dem Sammelplatz; der
+        // Gegner liegt fern, bei einer dritten Gemeinschaft.
+        let away = |day: u64| {
+            let mut scene = Scene::new();
+            let target = scene.planet;
+            scene.state.sieges.assign.clear();
+            for ship in &mut scene.state.fleets.list[0].ships {
+                ship.fuel = 0.12;
+            }
+            let far = scene.state.polities.get(PolityId(2)).capital.unwrap();
+            let far = scene.state.galaxy.planet(far).system;
+            scene.place(1, far);
+            scene.day = day;
+            let mut ai = campaign_against(&scene, target, CampaignStage::Muster);
+            let sit = situation(&scene);
+            let mut queue = CommandQueue::default();
+            lead_sieges(&sit, &mut ai, &mut queue, None);
+            (ai.plan(ME).clone(), target)
+        };
+        // Vor der doppelten Frist ist sie noch unterwegs.
+        let (plan, _) = away(2 * levers.muster_days - 1);
+        assert_eq!(
+            plan.campaign.map(|campaign| campaign.stage),
+            Some(CampaignStage::Muster)
+        );
+        // Danach gibt sie auf, ohne das Ziel zu sperren.
+        let (plan, target) = away(2 * levers.muster_days);
+        assert_eq!(plan.campaign, None);
+        assert!(!plan.spurned.contains_key(&target));
+        // Der verlangte Tankstand reicht nie über ready_supply hinaus, auch nicht zu einem
+        // unerreichbaren Sammelplatz.
+        let data = data();
+        let ready = data.balance.military.ai.ready_supply as f64;
+        assert_eq!(leg_fuel(&data, f32::INFINITY), ready);
+        assert_eq!(leg_fuel(&data, 1.0e6), ready);
+        assert!(leg_fuel(&data, 0.0) < ready);
     }
 
     #[test]
