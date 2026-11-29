@@ -458,8 +458,9 @@ impl SaveHeader {
         let text = match std::str::from_utf8(&bytes) {
             Ok(text) => text,
             // Mitten in einem Zeichen abgeschnitten: bis zum letzten ganzen.
-            Err(error) => std::str::from_utf8(&bytes[..error.valid_up_to()])
-                .expect("bis hierher gültig"),
+            Err(error) => {
+                std::str::from_utf8(&bytes[..error.valid_up_to()]).expect("bis hierher gültig")
+            }
         };
         Self::from_ron(text)
     }
@@ -514,10 +515,7 @@ mod tests {
         assert!(SaveHeader::from_ron("").is_err());
 
         // Über die Datei, auch wenn der Kopf nur ein Bruchteil von ihr ist.
-        let path = std::env::temp_dir().join(format!(
-            "konfluenz_kopf_{}.ron",
-            std::process::id()
-        ));
+        let path = std::env::temp_dir().join(format!("konfluenz_kopf_{}.ron", std::process::id()));
         save.write_with(&meta, &path).unwrap();
         assert!(std::fs::metadata(&path).unwrap().len() > HEADER_BYTES as u64);
         assert_eq!(SaveHeader::read(&path).unwrap().meta, Some(meta));

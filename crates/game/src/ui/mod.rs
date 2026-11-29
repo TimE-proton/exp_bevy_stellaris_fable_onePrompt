@@ -461,10 +461,7 @@ fn draw_ui(
     let scope = saves::SaveScope {
         dir: &practice.save_dir,
         tracker: &practice.save_tracker,
-        tick: refs
-            .as_ref()
-            .filter(|_| saving)
-            .map(|refs| refs.clock.tick),
+        tick: refs.as_ref().filter(|_| saving).map(|refs| refs.clock.tick),
         suggestion: refs
             .as_ref()
             .map(|refs| saves::suggestion(refs))

@@ -14,7 +14,9 @@ fn fits(game: &mut TestGame, title: &str, size: Vec2) {
         .window_rect(title)
         .unwrap_or_else(|| panic!("Fenster „{title}“ fehlt bei {size}"));
     assert!(
-        rect.left() >= 0.0 && rect.top() >= 0.0 && rect.right() <= size.x + 0.5
+        rect.left() >= 0.0
+            && rect.top() >= 0.0
+            && rect.right() <= size.x + 0.5
             && rect.bottom() <= size.y + 0.5,
         "„{title}“ {rect:?} ragt bei {size} über den Rand"
     );
@@ -61,12 +63,10 @@ fn the_main_menu_fits_both_window_sizes() {
         game.frames(4);
         fits(&mut game, "hauptmenue", size);
         // Alle Knöpfe sind zu sehen.
-        for label in [
-            "Neue Partie",
-            "Gefechtsübung",
-            "Beenden",
-        ] {
-            let at = game.button(label).unwrap_or_else(|| panic!("„{label}“ fehlt"));
+        for label in ["Neue Partie", "Gefechtsübung", "Beenden"] {
+            let at = game
+                .button(label)
+                .unwrap_or_else(|| panic!("„{label}“ fehlt"));
             assert!(at.y < size.y, "{label}");
         }
         assert!(game.disabled_button(super::panels::CONTINUE).is_some());

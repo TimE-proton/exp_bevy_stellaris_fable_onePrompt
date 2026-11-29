@@ -59,7 +59,10 @@ pub enum SaveKind {
 
 impl SaveKind {
     pub fn of(path: &Path) -> Self {
-        let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or("");
+        let stem = path
+            .file_stem()
+            .and_then(|stem| stem.to_str())
+            .unwrap_or("");
         if stem == QUICK_STEM {
             return SaveKind::Quick;
         }

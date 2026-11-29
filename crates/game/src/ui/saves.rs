@@ -1,7 +1,7 @@
 //! Fenster „Speichern“ und „Laden“ mit ihren Rückfragen.
 
-use super::{SimRefs, UiAction};
 use super::panels::{ACCENT, MUTED, detail, window_room};
+use super::{SimRefs, UiAction};
 use crate::saves::{NAME_MAX, SaveDir, SaveEntry, SaveKind, SaveTracker, real_date};
 use crate::session::SessionRequest;
 use bevy_egui::egui::{self, Align, Align2, Color32, Layout, RichText};
@@ -37,9 +37,19 @@ pub fn row_button(what: &str, title: &str) -> String {
 /// Eine Rückfrage, die auf Antwort wartet.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Confirm {
-    Overwrite { path: PathBuf, name: String },
-    Delete { path: PathBuf, title: String },
-    Load { path: PathBuf, title: String, days: u64 },
+    Overwrite {
+        path: PathBuf,
+        name: String,
+    },
+    Delete {
+        path: PathBuf,
+        title: String,
+    },
+    Load {
+        path: PathBuf,
+        title: String,
+        days: u64,
+    },
 }
 
 /// Zustand der beiden Fenster.
@@ -119,10 +129,9 @@ pub struct SaveScope<'a> {
 
 /// Name, den das Fenster „Speichern“ vorschlägt: Gemeinschaft und Jahr.
 pub fn suggestion(sim: &SimRefs) -> String {
-    let community = sim
-        .config
-        .player
-        .map_or("Beobachter", |player| sim.polities.get(player).name.as_str());
+    let community = sim.config.player.map_or("Beobachter", |player| {
+        sim.polities.get(player).name.as_str()
+    });
     format!("{community} {}", sim.clock.date().year)
 }
 
@@ -161,12 +170,9 @@ pub fn entry_line(entry: &SaveEntry) -> String {
 
 /// Kopfzeile eines Stands: Farbe, Name, Art. Grau, wenn er sich nicht laden lässt.
 fn entry_title(ui: &mut egui::Ui, entry: &SaveEntry) {
-    let color = entry
-        .meta
-        .as_ref()
-        .map_or(MUTED, |meta| {
-            Color32::from_rgb(meta.color[0], meta.color[1], meta.color[2])
-        });
+    let color = entry.meta.as_ref().map_or(MUTED, |meta| {
+        Color32::from_rgb(meta.color[0], meta.color[1], meta.color[2])
+    });
     let loadable = entry.loadable();
     swatch(ui, if loadable { color } else { GREYED });
     let title = RichText::new(entry.title()).strong();
@@ -262,13 +268,7 @@ fn save_window(
             });
             let name = state.name.trim().to_string();
             let path = scope.dir.named(&name);
-            ui.label(
-                detail(format!(
-                    "Datei: {}",
-                    path.display()
-                ))
-                .color(MUTED),
-            );
+            ui.label(detail(format!("Datei: {}", path.display())).color(MUTED));
             if submit && !name.is_empty() {
                 if path.is_file() {
                     state.confirm = Some(Confirm::Overwrite {
@@ -565,7 +565,12 @@ mod tests {
 
     fn ui(game: &mut TestGame) -> &mut SavesUi {
         // Nur zum Lesen und für das Namensfeld; alles andere geht über Klicks.
-        &mut game.app.world_mut().resource_mut::<UiState>().into_inner().saves
+        &mut game
+            .app
+            .world_mut()
+            .resource_mut::<UiState>()
+            .into_inner()
+            .saves
     }
 
     fn tick(game: &TestGame) -> u64 {
@@ -602,7 +607,11 @@ mod tests {
         game.key(KeyCode::F6);
         game.frames(2);
         assert!(game.window_rect(SAVE_TITLE).is_some());
-        assert!(ui(&mut game).name.starts_with(&community), "{}", ui(&mut game).name);
+        assert!(
+            ui(&mut game).name.starts_with(&community),
+            "{}",
+            ui(&mut game).name
+        );
         // Das Feld hat den Fokus; getippt wird über die Tastatur.
         ui(&mut game).name.clear();
         game.frames(1);
@@ -620,7 +629,10 @@ mod tests {
         assert_eq!(meta.tick, saved_tick);
         assert_eq!(meta.seed, 3);
         assert!(meta.saved_at > 1_700_000_000);
-        assert!(!ui(&mut game).save_open, "das Fenster schließt nach dem Speichern");
+        assert!(
+            !ui(&mut game).save_open,
+            "das Fenster schließt nach dem Speichern"
+        );
 
         // Derselbe Name später: Das Spiel fragt erst.
         run_days(&mut game, 20);
@@ -633,7 +645,11 @@ mod tests {
         assert!(game.window_rect(OVERWRITE_TITLE).is_some());
         game.click_on(NO);
         game.frames(3);
-        assert_eq!(header(&path).meta.unwrap().tick, saved_tick, "nicht überschrieben");
+        assert_eq!(
+            header(&path).meta.unwrap().tick,
+            saved_tick,
+            "nicht überschrieben"
+        );
         assert!(game.window_rect(OVERWRITE_TITLE).is_none());
         game.click_on(SAVE);
         game.frames(2);
@@ -682,7 +698,10 @@ mod tests {
 
         game.key(KeyCode::F8);
         game.frames(3);
-        assert!(game.button(&row_button(LOAD, crate::saves::QUICK_LABEL)).is_some());
+        assert!(
+            game.button(&row_button(LOAD, crate::saves::QUICK_LABEL))
+                .is_some()
+        );
         assert!(game.disabled_button(&row_button(LOAD, "alt")).is_some());
         assert!(game.button(&row_button(LOAD, "alt")).is_none());
         assert!(game.disabled_button(&row_button(LOAD, "kaputt")).is_some());
@@ -732,8 +751,11 @@ mod tests {
         game.key(KeyCode::F8);
         game.frames(3);
         assert!(
-            game.button(&row_button(LOAD, &format!("{} 2", crate::saves::AUTO_LABEL)))
-                .is_some()
+            game.button(&row_button(
+                LOAD,
+                &format!("{} 2", crate::saves::AUTO_LABEL)
+            ))
+            .is_some()
         );
     }
 

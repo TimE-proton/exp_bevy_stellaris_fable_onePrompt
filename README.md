@@ -13,6 +13,10 @@ cargo run
 ```
 
 Startet das Spiel. Der erste Build übersetzt Bevy vollständig und dauert einige Minuten.
+Das Hauptmenü bietet „Neue Partie“ (mit Seed), „Weiterspielen“ (der jüngste Spielstand, der
+sich laden lässt), „Laden …“ (alle Spielstände), „Gefechtsübung“ und „Beenden“.
+`cargo run -- --load saves/name.ron` lädt einen Stand gleich beim Start. Spielstände liegen
+in `saves/` im Verzeichnis, aus dem das Spiel gestartet wurde.
 
 ```bash
 cargo dev
@@ -200,6 +204,7 @@ Gemeinschaft ihres Verbunds als Spieler, und `jahr60.ron` mitten in der Partie.
 | 1 – 6 | Geschwindigkeit ½× bis 25× (1× = ein Tag je Sekunde) |
 | + / − | schneller / langsamer |
 | F5 / F9 | Schnellspeichern / Schnellladen (`saves/schnell.ron`) |
+| F6 / F8 | Fenster „Speichern“ / „Laden“ |
 | Reiter links | Übersicht, Markt (Preise mit Verlauf), Produktion (Werke, „Was sich hier lohnt"), Besitz (Zusammenhalt, Eigentümer) |
 | Knöpfe oben rechts | Flüsse (Warenflüsse), Ketten (Produktionsketten), Börse, Staat (Finanzen, Haushalt, Verteidigung), Forschung, Belagerung (mit der Zahl der eigenen Belagerungen), Flotten (Schiffe, Werften, Kosten), Analyse, Diplomatie (mit der Zahl offener Vorschläge an uns) |
 | F1 | Hilfe |
@@ -219,14 +224,45 @@ Tagen.
 Die Tabelle gilt für die Karte der Partie. Die Schlachtansicht hat eine eigene Steuerung,
 siehe unten.
 
-Spielstände aus einer älteren Fassung des Spiels (Speicherformat unter 7) lassen sich nicht
-mehr laden. Das Spiel sagt es beim Laden und lässt die laufende Partie, wie sie ist.
-
 Befehle gelten mit dem nächsten Takt der Simulation. Steht die Zeit, sind sie vorgemerkt,
 und ein Hinweis unten in der Mitte des Fensters sagt es. Was vorgemerkt ist, zählt für die Knöpfe schon:
 Ein Befehl, den es nur einmal geben kann (Rückzug, Vereinigen, Streichen), wird nicht noch
 einmal angeboten, und eine Werft zeigt ihre vorgemerkten Bestellungen. Lehnt die
 Simulation einen Befehl ab, steht der Grund im Hinweis.
+
+### Speichern und Laden
+
+Das Menü der Partie (Esc, auch in der Schlacht- und der Orbitansicht) bietet „Speichern …“,
+„Laden …“, „Schnellspeichern (F5)“ und „Schnellladen (F9)“.
+
+- **„Speichern“** (F6) nimmt einen Namen an (vorgeschlagen: Gemeinschaft und Jahr) und
+  zeigt darunter die vorhandenen benannten Stände; „Name übernehmen“ setzt einen davon ins
+  Feld. Der Dateiname folgt dem Namen: klein geschrieben, Umlaute umschrieben (ä → ae, ß →
+  ss), alles außer Buchstaben, Ziffern und Bindestrich wird zum Unterstrich, also wird
+  „Krieg im Norden“ zu `saves/krieg_im_norden.ron`. Gibt es den Stand schon, fragt
+  „Überschreiben?“ nach.
+- **„Laden“** (F8, auch im Hauptmenü) listet alle Stände, den jüngsten zuerst: Name, Farbe
+  und Name der eigenen Gemeinschaft, Datum der Partie mit gespielten Jahren, Ausgang, wenn
+  die Partie schon entschieden ist, Seed und wann gespeichert wurde (Uhrzeit in UTC). Ein
+  Stand aus einer anderen Fassung des Spiels (anderes Speicherformat) oder eine unlesbare
+  Datei steht grau mit dem Grund darunter und lässt sich nicht laden, aber löschen.
+  „Löschen“ fragt vorher nach. Sind seit dem letzten Speichern oder Laden ganze Tage der
+  laufenden Partie vergangen, fragt „Fortschritt verwerfen?“, ehe ein anderer Stand sie
+  ersetzt.
+- **Automatisch** speichert das Spiel zu Beginn jedes Spieljahrs, reihum auf drei Plätze
+  (`saves/auto_1.ron` bis `auto_3.ron`); die Liste nennt sie „Automatisch 1“ bis „3“. Das
+  Jahr, in dem eine Partie begonnen oder geladen wurde, zählt nicht.
+- **F5 / F9** speichern in den Schnellspeicher `saves/schnell.ron` und laden ihn ohne
+  Rückfrage.
+
+Am Anfang jeder Datei steht hinter dem Speicherformat ein kleiner Kopf mit diesen Angaben
+(`SaveMeta` in `crates/sim/src/state.rs`); die Liste liest nur ihn, nicht den Zustand. Der
+Kern übergeht ihn beim Laden, Stände ohne Kopf lassen sich weiter laden und heißen in der
+Liste nach ihrer Datei. Die Uhrzeit kommt von der Uhr des Rechners und geht nie in die
+Simulation ein.
+
+Spielstände aus einer älteren Fassung des Spiels (Speicherformat unter 7) lassen sich nicht
+mehr laden. Das Spiel sagt es beim Laden und lässt die laufende Partie, wie sie ist.
 
 ### Forschung
 
@@ -517,7 +553,11 @@ befehlen und ihr zusehen kann. „Zur Karte“ verlässt die Ansicht, „Belager
 führt zur Karte mit dem Fenster „Belagerung“ bei dieser Welt, „Übersicht“ (Taste U) holt
 Welt und Flotte ins Bild. Fällt die Welt oder wird die Belagerung aufgehoben, hält die
 Partie an, und „Ausgang der Belagerung“ nennt in den Worten der Chronik, was geschah;
-die Tafel links zeigt danach den „Stand am Ende der Belagerung“, ohne Prognose.
+die Tafel links zeigt danach den „Stand am Ende der Belagerung“, ohne Prognose. Die
+Überschrift des Ausgangs ist grün, wenn er für die eigene Seite gut ist (die eigene
+Belagerung hat die Welt genommen, oder die eigene Welt hat gehalten), rot im umgekehrten
+Fall und neutral, wenn man nur zusieht. „Hilfe“ (F1) nennt in der Orbitansicht deren
+Tasten und erklärt die fünf Phasen der Belagerung; sie rollt, wenn das Fenster klein ist.
 
 Jede Welt sieht nach ihrer Art aus, deterministisch aus ihrer Kennung erzeugt: Garten-
 und Ozeanwelten mit Meeren, Küsten, Vegetation nach Breite und Temperatur und Eis, das
@@ -1416,8 +1456,8 @@ Partien.
 | 3 | Aktienmarkt, Besitzverteilung, Zusammenhalt, Abspaltung | fertig |
 | 4 | Raumkampf mit Schiffsklassen und Modulen | fertig: Flotten und Werften, Staatshaushalt, Forschung, Gefechte der Partie in der 3D-Ansicht, militärische Führung der KI, Stilllegen von Schiffen |
 | 5 | Belagerung, Orbitalgeschütze, Boden- und Untergrundkampf | fertig: Tagesrechner, Belagerung über Befehle in fünf Phasen, Eroberung über den gemeinsamen Besitzwechsel bis zum Ende einer Gemeinschaft, Verteidigung als Anspruch des Staatshaushalts, Folgen für Produktion, Kurse, Zusammenhalt und Kriegsmüdigkeit, Belagerung und Verteidigung durch die KI; im Spiel Fenster „Belagerung“, Tafel der Verteidigung, Marken auf der Karte, Orbitansicht, Meldung vom Ende einer Gemeinschaft |
-| 6 | KI-Gemeinschaften, Diplomatie, verborgene Dispositionen, Enden | in Arbeit: Verträge, Vorschläge, Embargo, Durchfahrt, Kriegsziele und Friedensbedingungen, Schutz und Vereinigung, verborgene Haltungen mit Dossiers, strategische Führung der KI, beide Enden in jeder Partie, Spieler nach Drehbuch für Sweeps; im Spiel Fenster „Diplomatie“ und „Analyse“, Endspiel-Leiste, Endbild für beide Enden |
-| 7 | Speichern/Laden im Menü, Balance, Feinschliff, Tutorial | offen |
+| 6 | KI-Gemeinschaften, Diplomatie, verborgene Dispositionen, Enden | fertig: Verträge, Vorschläge, Embargo, Durchfahrt, Kriegsziele und Friedensbedingungen, Schutz und Vereinigung, verborgene Haltungen mit Dossiers, strategische Führung der KI, beide Enden in jeder Partie, Spieler nach Drehbuch für Sweeps; im Spiel Fenster „Diplomatie“ und „Analyse“, Endspiel-Leiste, Endbild für beide Enden |
+| 7 | Speichern/Laden im Menü, Balance, Feinschliff, Tutorial | in Arbeit: Fenster „Speichern“ und „Laden“ mit Angaben je Stand, Rückfragen, automatisches Speichern einmal im Spieljahr, Hilfe der Orbitansicht |
 
 Bereits in Meilenstein 1 enthalten, weil spätere Stufen darauf bauen: Gemeinschaften mit
 Planetenbesitz, Koloniegründung, Befehlsprotokoll mit Wiedergabe, Spielstände.

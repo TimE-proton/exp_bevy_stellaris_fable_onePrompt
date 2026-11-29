@@ -1138,7 +1138,10 @@ fn pause_menu(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<UiActi
                     state.saves.open_save();
                 }
                 if ui
-                    .add_enabled(!state.saves.entries().is_empty(), egui::Button::new(LOAD_MENU))
+                    .add_enabled(
+                        !state.saves.entries().is_empty(),
+                        egui::Button::new(LOAD_MENU),
+                    )
                     .on_hover_text("Einen Spielstand aus der Liste laden (F8).")
                     .on_disabled_hover_text("Noch kein Spielstand vorhanden.")
                     .clicked()

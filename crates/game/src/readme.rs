@@ -355,3 +355,41 @@ fn the_manual_names_what_the_siege_window_and_the_defence_panel_offer() {
     assert!(section("## Bedienung").contains("Belagerung (mit der Zahl"));
     assert!(section("### Staat und Haushalt").contains("Verteidigung"));
 }
+
+#[test]
+fn the_manual_describes_saving_and_loading_as_the_game_offers_it() {
+    use crate::saves::{AUTO_LABEL, SaveDir};
+    use crate::ui::panels::{CONTINUE, LOAD_MENU, QUICKLOAD, QUICKSAVE, SAVE_MENU};
+    use crate::ui::saves::{DISCARD_TITLE, LOAD_TITLE, OVERWRITE_TITLE, SAVE_TITLE};
+    let part = section("### Speichern und Laden").replace('\n', " ");
+    for label in [
+        SAVE_MENU,
+        LOAD_MENU,
+        QUICKSAVE,
+        QUICKLOAD,
+        OVERWRITE_TITLE,
+        DISCARD_TITLE,
+        SAVE_TITLE,
+        LOAD_TITLE,
+    ] {
+        assert!(part.contains(&format!("„{label}“")), "„{label}“ fehlt");
+    }
+    assert!(part.contains(&format!("„{AUTO_LABEL} 1“")));
+    // Die Dateinamen im README sind die des Spiels.
+    let dir = SaveDir::default();
+    for path in [dir.quick(), dir.auto(1), dir.named("Krieg im Norden")] {
+        let shown = path.display().to_string();
+        assert!(part.contains(&format!("`{shown}`")), "{shown}");
+    }
+    let start = section("## Starten").replace('\n', " ");
+    assert!(start.contains(&format!("„{CONTINUE}“")) && start.contains(&format!("„{LOAD_MENU}“")));
+    // Jede Taste der Karte, die zum Speichern gehört, steht in der Tabelle.
+    let manual = section("## Bedienung");
+    assert!(manual.contains("| F5 / F9 | Schnellspeichern / Schnellladen"));
+    assert!(manual.contains("| F6 / F8 | Fenster „Speichern“ / „Laden“ |"));
+    assert!(
+        crate::ui::panels::MAP_KEYS
+            .iter()
+            .any(|(keys, _)| *keys == "F6 / F8")
+    );
+}
