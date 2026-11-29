@@ -258,13 +258,15 @@ fn save_window(
                     field.request_focus();
                     let mut edit = output.state;
                     edit.cursor
-                        .set_char_range(Some(egui::text::CCursorRange::select_all(
-                            &output.galley,
-                        )));
+                        .set_char_range(Some(egui::text::CCursorRange::select_all(&output.galley)));
                     edit.store(ui.ctx(), field.id);
                 }
                 if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
                     submit = true;
+                }
+                if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Escape)) {
+                    // Esc im Feld schließt das Fenster, wie Esc sonst auch.
+                    state.save_open = false;
                 }
                 let named = !state.name.trim().is_empty();
                 if ui
@@ -681,6 +683,13 @@ mod tests {
         assert_eq!(tick(&game), later);
         assert_eq!(game.resource::<Polities>().get(player).name, community);
         assert!(!ui(&mut game).load_open);
+        // Esc im Namensfeld schließt das Fenster, ohne das Menü zu öffnen.
+        game.key(KeyCode::F6);
+        game.frames(2);
+        assert!(ui(&mut game).save_open);
+        game.key(KeyCode::Escape);
+        assert!(!ui(&mut game).save_open);
+        assert!(!game.resource::<UiState>().menu_open);
         // Esc schließt erst die Rückfrage, dann das Fenster, und erst dann kommt das Menü.
         game.key(KeyCode::F8);
         game.frames(3);

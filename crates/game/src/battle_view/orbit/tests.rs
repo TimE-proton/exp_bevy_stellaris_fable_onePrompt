@@ -715,7 +715,13 @@ fn the_help_of_the_orbit_view_explains_it_and_fits_a_small_window() {
         // Sie nennt die Tasten der Orbitansicht und die Phasen, nicht die der Schlacht.
         assert!(game.text(ORBIT_KEYS[6].1).is_some());
         assert!(game.text(SIEGE_PHASES[0].0).is_some());
-        assert!(game.text(SIEGE_PHASES[4].0).is_some());
+        // Die letzte Phase steht im sichtbaren Teil: Bei dieser Höhe muss nichts rollen.
+        let last = game.text(SIEGE_PHASES[4].0).expect("letzte Phase");
+        assert!(
+            rect.contains(bevy_egui::egui::pos2(last.x, last.y)) && last.y < rect.bottom() - 8.0,
+            "„{}“ bei {last} liegt außerhalb der Hilfe {rect:?}",
+            SIEGE_PHASES[4].0
+        );
         assert!(game.text("Ziffernblock 7 / 1 / 3").is_none());
         game.key(KeyCode::F1);
         game.frames(10);

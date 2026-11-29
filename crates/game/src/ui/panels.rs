@@ -1294,109 +1294,125 @@ pub fn help_window(ctx: &egui::Context, open: &mut bool, topic: HelpTopic) {
         HelpTopic::Battle => &BATTLE_KEYS,
         HelpTopic::Orbit => &ORBIT_KEYS,
     };
-    let area = ctx.content_rect().shrink(4.0);
+    // Unter der Kopfleiste jeder Ansicht (auf schmalen Fenstern zweizeilig).
+    let mut area = ctx.content_rect().shrink(4.0);
+    area.min.y += HELP_TOP;
+    let room = window_room(area);
     egui::Window::new("Hilfe")
         .open(open)
         .resizable(false)
         .collapsible(false)
         .constrain_to(area)
+        .default_pos(area.min + egui::vec2(8.0, 8.0))
         .default_width(HELP_WIDTH.min(area.width() - 24.0))
-        .max_height(window_room(area))
-        .vscroll(true)
+        // Ohne Vorgabe bliebe die Rollfläche bei der Standardhöhe eines Fensters stehen,
+        // auch wenn Platz für alles ist.
+        .default_height(room)
+        .max_height(room)
         .show(ctx, |ui| {
             ui.set_width(HELP_WIDTH.min(area.width() - 40.0));
-            if topic == HelpTopic::Orbit {
-                ui.label(RichText::new("Orbitansicht").color(ACCENT).strong());
+            egui::ScrollArea::vertical()
+                .id_salt("hilfe_rollen")
+                .max_height(room - 8.0)
+                .show(ui, |ui| help_content(ui, keys, topic));
+        });
+}
+
+/// Abstand des Hilfefensters vom oberen Rand: Platz für die Kopfleiste.
+const HELP_TOP: f32 = 44.0;
+
+fn help_content(ui: &mut egui::Ui, keys: &[(&str, &str)], topic: HelpTopic) {
+    if topic == HelpTopic::Orbit {
+        ui.label(RichText::new("Orbitansicht").color(ACCENT).strong());
+    }
+    egui::Grid::new("hilfe")
+        .num_columns(2)
+        .striped(true)
+        .show(ui, |ui| {
+            for (keys, what) in keys {
+                ui.label(RichText::new(*keys).strong());
+                ui.add(egui::Label::new(*what).wrap());
+                ui.end_row();
             }
-            egui::Grid::new("hilfe")
+        });
+    ui.add_space(6.0);
+    match topic {
+        HelpTopic::Battle => {
+            help_line(
+                ui,
+                "Kleine Markierungen stehen für Schiffe, die aus der Ferne kaum zu \
+                         sehen sind: Dreieck = Jäger und Korvette, Raute = Fregatte, Pfeil = \
+                         Kreuzer, Sechseck = Schlachtschiff, Rechteck = Träger. Hohl = auf dem \
+                         Rückzug, grau = treibt, Kreuz = Wrack.",
+            );
+            help_line(
+                ui,
+                "Ein Klick auf ein Schiff zeigt Rumpf, Schild, Panzerung und jedes Modul.",
+            );
+        }
+        HelpTopic::Orbit => {
+            ui.label(RichText::new("Die fünf Phasen der Belagerung").color(ACCENT));
+            egui::Grid::new("hilfe_phasen")
                 .num_columns(2)
                 .striped(true)
                 .show(ui, |ui| {
-                    for (keys, what) in keys {
-                        ui.label(RichText::new(*keys).strong());
-                        ui.add(egui::Label::new(*what).wrap());
+                    for (phase, what) in SIEGE_PHASES {
+                        ui.label(RichText::new(phase).strong());
+                        ui.add(egui::Label::new(what).wrap());
                         ui.end_row();
                     }
                 });
             ui.add_space(6.0);
-            match topic {
-                HelpTopic::Battle => {
-                    help_line(
-                        ui,
-                        "Kleine Markierungen stehen für Schiffe, die aus der Ferne kaum zu \
-                         sehen sind: Dreieck = Jäger und Korvette, Raute = Fregatte, Pfeil = \
-                         Kreuzer, Sechseck = Schlachtschiff, Rechteck = Träger. Hohl = auf dem \
-                         Rückzug, grau = treibt, Kreuz = Wrack.",
-                    );
-                    help_line(
-                        ui,
-                        "Ein Klick auf ein Schiff zeigt Rumpf, Schild, Panzerung und jedes Modul.",
-                    );
-                }
-                HelpTopic::Orbit => {
-                    ui.label(RichText::new("Die fünf Phasen der Belagerung").color(ACCENT));
-                    egui::Grid::new("hilfe_phasen")
-                        .num_columns(2)
-                        .striped(true)
-                        .show(ui, |ui| {
-                            for (phase, what) in SIEGE_PHASES {
-                                ui.label(RichText::new(phase).strong());
-                                ui.add(egui::Label::new(what).wrap());
-                                ui.end_row();
-                            }
-                        });
-                    ui.add_space(6.0);
-                    help_line(
-                        ui,
-                        "Gezeigt wird die Belagerung der Simulation, Tag für Tag mit der Uhr \
+            help_line(
+                ui,
+                "Gezeigt wird die Belagerung der Simulation, Tag für Tag mit der Uhr \
                          der Partie. Hält der Belagerer den Orbit nicht, ruht sie: Niemand \
                          zehrt dann an Vorräten oder Garnison.",
-                    );
-                    help_line(
-                        ui,
-                        "Wer belagert oder belagert wird, gibt seine Befehle im kleinen \
+            );
+            help_line(
+                ui,
+                "Wer belagert oder belagert wird, gibt seine Befehle im kleinen \
                          Fenster „Befehle“ unten rechts: Feuerstufe, Sturm, Landen, \
                          Belagerung aufheben oder die Befehle der Garnison.",
-                    );
-                    help_line(
-                        ui,
-                        "„Zur Karte“ verlässt die Ansicht, „Belagerungsfenster“ öffnet auf \
+            );
+            help_line(
+                ui,
+                "„Zur Karte“ verlässt die Ansicht, „Belagerungsfenster“ öffnet auf \
                          der Karte das Fenster „Belagerung“ bei dieser Welt.",
-                    );
-                }
-                HelpTopic::Map => {
-                    help_line(
-                        ui,
-                        "Gelbe Routen sind Brücken zwischen Clustern, Rauten markieren Engpässe.",
-                    );
-                    help_line(
-                        ui,
-                        "Ringe um ein System: gelb = unruhige Welt, orange = autonom, rot \
+            );
+        }
+        HelpTopic::Map => {
+            help_line(
+                ui,
+                "Gelbe Routen sind Brücken zwischen Clustern, Rauten markieren Engpässe.",
+            );
+            help_line(
+                ui,
+                "Ringe um ein System: gelb = unruhige Welt, orange = autonom, rot \
                          doppelt = blockiert.",
-                    );
-                    help_line(
-                        ui,
-                        "Dreiecke sind Flotten. Roter Ring = im Gefecht, gelber Bogen = \
+            );
+            help_line(
+                ui,
+                "Dreiecke sind Flotten. Roter Ring = im Gefecht, gelber Bogen = \
                          sammelt sich nach einem Abzug.",
-                    );
-                    help_line(
-                        ui,
-                        "Ring aus fünf Abschnitten um ein System = Belagerung; so viele \
+            );
+            help_line(
+                ui,
+                "Ring aus fünf Abschnitten um ein System = Belagerung; so viele \
                          leuchten wie die Phase, grau gestrichelt = sie ruht. Der Knopf am \
                          System öffnet das Fenster „Belagerung“.",
-                    );
-                    help_line(
-                        ui,
-                        "Reiter „Besitz“ zeigt, warum eine Welt zum Reich hält oder nicht.",
-                    );
-                    help_line(
-                        ui,
-                        "Gespeichert wird im Menü (Esc) unter eigenem Namen, mit F5 in den \
+            );
+            help_line(
+                ui,
+                "Reiter „Besitz“ zeigt, warum eine Welt zum Reich hält oder nicht.",
+            );
+            help_line(
+                ui,
+                "Gespeichert wird im Menü (Esc) unter eigenem Namen, mit F5 in den \
                          Schnellspeicher und einmal im Spieljahr von selbst.",
-                    );
-                }
-            }
-        });
+            );
+        }
+    }
 }
 
 /// Wo der Hinweis steht: unten in der Mitte dessen, was Leisten und Tafeln frei lassen.
