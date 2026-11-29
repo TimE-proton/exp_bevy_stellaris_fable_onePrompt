@@ -1044,13 +1044,18 @@ mod tests {
         game.key(KeyCode::F2);
         game.frames(6);
         let pending = game.resource::<sim::command::CommandQueue>().pending.len();
-        if let Some(at) = game.button("Krieg erklären") {
-            game.click(at);
-            game.frames(4);
-        }
+        let at = game
+            .button("Krieg erklären")
+            .expect("Knopf „Krieg erklären“");
+        game.click(at);
+        game.frames(4);
         assert_eq!(
             game.resource::<sim::command::CommandQueue>().pending.len(),
             pending
+        );
+        assert_eq!(
+            game.resource::<crate::session::Notice>().text,
+            ENDED_COMMANDS
         );
     }
 
@@ -1106,7 +1111,7 @@ mod tests {
         );
         // Der Spieler ist die Überlebende.
         state.config.player = Some(lord);
-        assert!(line(&state, None).contains("hat überdauert, als einzige"));
+        assert!(line(&state, None).contains("hat als einzige überdauert"));
     }
 
     /// Schreibt Spielstände kurz vor und nach den beiden Enden echter Partien ohne Spieler
