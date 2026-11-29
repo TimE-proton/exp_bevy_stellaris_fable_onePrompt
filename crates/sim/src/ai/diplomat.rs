@@ -750,9 +750,11 @@ fn seek_peace(
         Some(yield_to(other, true))
     } else if band.concessions && !pressing {
         Some(demand())
-    } else if lead <= -2.0 * levers.terms_tribute {
+    } else if lead <= -levers.terms_tribute {
+        // Wer deutlich zurückliegt, kauft sich mit Tribut frei: Ein Frieden ohne
+        // Bedingungen gilt nur, wo keiner deutlich vorn liegt.
         Some(yield_to(me, false))
-    } else if lead <= -levers.terms_tribute || (weary >= 50.0 && !band.concessions) {
+    } else if weary >= 50.0 && !band.concessions {
         Some(PeaceTerms::white())
     } else if months >= levers.status_quo_months && lead.abs() < levers.terms_tribute {
         let picture = ground.picture(Perspective::Own, me, other);

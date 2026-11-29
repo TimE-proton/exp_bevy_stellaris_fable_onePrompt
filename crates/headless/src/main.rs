@@ -46,6 +46,10 @@ enum Command {
         /// Nur die Zusammenfassung, keine Chronik.
         #[arg(long)]
         quiet: bool,
+        /// Statt der letzten Einträge jeden Eintrag der Chronik zu Diplomatie, Krieg und
+        /// Ende über die ganze Partie, mit den Bildern der Dossiers je Jahrzehnt.
+        #[arg(long)]
+        trace: bool,
         /// Kriege, Bestellungen und Flottenprogramme nach Drehbuch.
         #[command(flatten)]
         script: script::ScriptArgs,
@@ -111,6 +115,44 @@ enum Command {
     Siege(siege::SiegeArgs),
 }
 
+/// Eine Partie in Monatsschritten, die jeden neuen Eintrag der Chronik zu Diplomatie,
+/// Krieg und Ende ausgibt (die Chronik selbst hält nur die letzten Einträge).
+fn trace_run(
+    data: &GameData,
+    seed: u64,
+    days: u64,
+    script: &sim::harness::WarScript,
+) -> (Headless, Option<String>) {
+    use sim::chronicle::{Chronicle, ChronicleKind};
+    let mut sim = Headless::new(data.clone(), SimConfig { seed, player: None });
+    let mut violation = None;
+    let mut done = 0;
+    let mut seen = 0u64;
+    while done < days && sim.outcome().is_none() {
+        let step = 30.min(days - done);
+        script.run_until(&mut sim, done + step, false);
+        done += step;
+        for entry in &sim.world().resource::<Chronicle>().entries {
+            if entry.tick < seen
+                || !matches!(
+                    entry.kind,
+                    ChronicleKind::Diplomacy | ChronicleKind::War | ChronicleKind::End
+                )
+            {
+                continue;
+            }
+            println!("{}  {}", date_of_tick(entry.tick), entry.text);
+        }
+        seen = done * sim::clock::TICKS_PER_DAY;
+        if violation.is_none()
+            && let Err(message) = sim::harness::check_invariants(sim.world())
+        {
+            violation = Some(format!("Tag {done}: {message}"));
+        }
+    }
+    (sim, violation)
+}
+
 pub(crate) fn parse_range(text: &str) -> Result<(u64, u64), String> {
     let (start, end) = text
         .split_once("..")
@@ -141,14 +183,19 @@ fn main() -> ExitCode {
             years,
             save,
             quiet,
+            trace,
             script,
         } => {
             let script = match script.script(&data) {
                 Ok(script) => script,
                 Err(error) => return script_error(&error),
             };
-            let (sim, violation) = run_scripted(&data, seed, years * DAYS_PER_YEAR, &script);
-            if !quiet {
+            let (sim, violation) = if trace {
+                trace_run(&data, seed, years * DAYS_PER_YEAR, &script)
+            } else {
+                run_scripted(&data, seed, years * DAYS_PER_YEAR, &script)
+            };
+            if !quiet && !trace {
                 for entry in &sim.world().resource::<sim::chronicle::Chronicle>().entries {
                     println!("{}  {}", date_of_tick(entry.tick), entry.text);
                 }

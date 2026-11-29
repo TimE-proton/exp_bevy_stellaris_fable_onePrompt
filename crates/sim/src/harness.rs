@@ -453,6 +453,11 @@ pub struct RunSummary {
     pub public_accuracy: Option<f64>,
     /// Jahresmarken der Partie (aus `run_tracked`); leer, wenn nicht verfolgt.
     pub marks: Vec<YearMark>,
+    /// Schicksal der Gemeinschaft 0 am Ende ([`first_fate`]); nur im Sweep bestimmt.
+    pub first_fate: Option<FirstFate>,
+    /// Treffer und Zahl der Dossiers am Ende, nach dem Stand der Beurteilten: frei und von
+    /// Beginn an, untergeordnet, durch Abspaltung entstanden. Nur mit `reveal`.
+    pub accuracy_split: [[u32; 2]; 3],
 }
 
 /// Stand der Partie zu einem Jahresbeginn.
@@ -468,6 +473,80 @@ pub struct YearMark {
     pub confusion: [[u32; 4]; 4],
     /// Ebenso, die Zeile nach der Grundhaltung mit dem größten gegenwärtigen Gewicht.
     pub confusion_now: [[u32; 4]; 4],
+    /// Hauptwelt der Gemeinschaft 0, solange sie lebt: So findet der Sweep nach einer
+    /// Vereinigung, in welchem Verbund sie aufging.
+    pub first_seat: Option<PlanetId>,
+}
+
+/// Was am Ende einer Partie aus der Gemeinschaft 0 (dem Spieler nach Drehbuch) wurde.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FirstFate {
+    /// Sie führt den überdauernden Verbund.
+    Leads,
+    /// Sie hat sich ihm gewollt unterstellt (Schützling).
+    Ward,
+    /// Sie wurde ihm unterworfen (Vasall): Sie hat verloren.
+    Vassal,
+    /// Sie ist durch Vereinigung in ihm aufgegangen.
+    Joined,
+    /// Sie hat geendet oder gehört nicht zum überdauernden Verbund.
+    Out,
+}
+
+impl FirstFate {
+    /// Gehört sie aus eigenem Willen zum überdauernden Verbund: führt sie ihn, ist sie
+    /// sein Schützling oder in ihm aufgegangen?
+    pub fn survives(self) -> bool {
+        matches!(self, FirstFate::Leads | FirstFate::Ward | FirstFate::Joined)
+    }
+}
+
+/// Schicksal der Gemeinschaft 0 am Ende einer Partie; `None`, solange sie läuft.
+/// Aufgegangen ist sie, wenn ihre letzte bekannte Hauptwelt als beigetreten im Verbund der
+/// Überlebenden liegt.
+pub fn first_fate(sim: &Headless, marks: &[YearMark]) -> Option<FirstFate> {
+    let outcome = sim.outcome()?;
+    let Some(survivor) = outcome.survivor else {
+        return Some(FirstFate::Out);
+    };
+    let first = PolityId(0);
+    let diplomacy = sim.world().resource::<crate::diplomacy::Diplomacy>();
+    let polity = sim.polities().list.first()?;
+    if polity.alive {
+        return Some(if first == survivor {
+            FirstFate::Leads
+        } else if diplomacy.head(first) == survivor {
+            let voluntary = diplomacy
+                .standing
+                .get(first.index())
+                .is_some_and(|standing| standing.voluntary);
+            if voluntary {
+                FirstFate::Ward
+            } else {
+                FirstFate::Vassal
+            }
+        } else {
+            FirstFate::Out
+        });
+    }
+    let endgame = sim.world().resource::<Endgame>();
+    let joined = marks
+        .iter()
+        .rev()
+        .find_map(|mark| mark.first_seat)
+        .is_some_and(|seat| {
+            endgame.path_of(seat) == crate::endgame::Path::Joined
+                && sim
+                    .galaxy()
+                    .planet(seat)
+                    .owner
+                    .is_some_and(|owner| diplomacy.head(owner) == survivor)
+        });
+    Some(if joined {
+        FirstFate::Joined
+    } else {
+        FirstFate::Out
+    })
 }
 
 impl YearMark {
@@ -526,6 +605,12 @@ impl YearMark {
             sovereigns,
             confusion,
             confusion_now,
+            first_seat: sim
+                .polities()
+                .list
+                .first()
+                .filter(|polity| polity.alive)
+                .and_then(|polity| polity.capital),
         }
     }
 }
@@ -735,6 +820,8 @@ pub fn summarize(sim: &Headless) -> RunSummary {
         dossiers_judged: accuracy(sim, false).map_or(0, |(_, count)| count),
         public_accuracy: accuracy(sim, true).map(|(share, _)| share),
         marks: Vec::new(),
+        first_fate: None,
+        accuracy_split: accuracy_split(sim),
     }
 }
 
@@ -801,6 +888,37 @@ fn accuracy(sim: &Headless, public: bool) -> Option<(f64, u32)> {
         }
     }
     (count > 0).then(|| (hits as f64 / count as f64, count))
+}
+
+/// Treffer der Dossiers am Ende je Stand der Beurteilten (siehe
+/// [`RunSummary::accuracy_split`]).
+fn accuracy_split(sim: &Headless) -> [[u32; 2]; 3] {
+    let truth = truth(sim);
+    let diplomacy = sim.world().resource::<crate::diplomacy::Diplomacy>();
+    let founders = sim.world().resource::<GameData>().galaxy.polities as usize;
+    let alive: Vec<PolityId> = sim.polities().alive().map(|polity| polity.id).collect();
+    let scripted = &sim.world().resource::<AiState>().diplomacy_hold;
+    let mut split = [[0u32; 2]; 3];
+    for subject in alive.iter().filter(|id| !scripted.contains(id)) {
+        let Some(true_archetype) = truth.get(subject.index()).copied().flatten() else {
+            continue;
+        };
+        let class = if subject.index() >= founders {
+            2
+        } else if diplomacy.is_free(*subject) {
+            0
+        } else {
+            1
+        };
+        for observer in alive.iter().filter(|observer| *observer != subject) {
+            let dossier = diplomacy.dossier(*observer, *subject);
+            if dossier.weight > 0.0 {
+                split[class][1] += 1;
+                split[class][0] += u32::from(dossier.leading().0 == true_archetype);
+            }
+        }
+    }
+    split
 }
 
 /// Ein kompletter KI-gegen-KI-Lauf.
@@ -1666,15 +1784,34 @@ pub fn campaign_wars() -> Vec<ScriptedEvent> {
 
 /// Das Drehbuch „Diplomat“: Die erste Gemeinschaft wird vom ersten Tag an von einem
 /// Spieler nach Drehbuch geführt, der die Vereinigung sucht ([`PlayerStyle::Diplomat`]).
+/// Vom Jahr [`DIPLOMAT_NAVY_FROM_YEAR`] an hält er seine Marine zur Abschreckung auf dem
+/// [`DIPLOMAT_NAVY_FACTOR`]-fachen der Startflotte; Wirtschaft und Flotten führt die KI.
 pub fn diplomat_player() -> Vec<ScriptedEvent> {
-    vec![ScriptedEvent {
-        day: 0,
-        act: ScriptedAct::Player {
-            who: PolityId(0),
-            style: PlayerStyle::Diplomat,
+    let year = crate::clock::DAYS_PER_YEAR;
+    vec![
+        ScriptedEvent {
+            day: 0,
+            act: ScriptedAct::Player {
+                who: PolityId(0),
+                style: PlayerStyle::Diplomat,
+            },
         },
-    }]
+        // Abschreckung: Wer nie angreift, muss sich verteidigen können. Vor dem Ende der
+        // Gründerzeit steht die Flotte auf dem Mehrfachen der Startflotte.
+        ScriptedEvent {
+            day: DIPLOMAT_NAVY_FROM_YEAR * year,
+            act: ScriptedAct::Navy {
+                who: Some(PolityId(0)),
+                factor: DIPLOMAT_NAVY_FACTOR,
+            },
+        },
+    ]
 }
+
+/// Vom Beginn dieses Jahres an hält der Diplomat nach Drehbuch seine Flotte auf dem
+/// [`DIPLOMAT_NAVY_FACTOR`]-fachen der Startflotte.
+pub const DIPLOMAT_NAVY_FROM_YEAR: u64 = 30;
+pub const DIPLOMAT_NAVY_FACTOR: f32 = 4.0;
 
 /// Das Drehbuch „Verweigerer“: Die erste Gemeinschaft führt ein Spieler nach Drehbuch, der
 /// nie verhandelt ([`PlayerStyle::Holdout`]): kein Vorschlag, keine Antwort. Wirtschaft
@@ -1798,6 +1935,7 @@ pub fn sweep_scripted(
                     let (sim, violation, marks) = run_tracked(data, *seed, days, script);
                     let mut summary = summarize(&sim);
                     summary.violation = violation.or(summary.violation);
+                    summary.first_fate = first_fate(&sim, &marks);
                     summary.marks = marks;
                     results
                         .lock()
