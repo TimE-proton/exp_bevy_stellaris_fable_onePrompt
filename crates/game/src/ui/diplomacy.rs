@@ -240,6 +240,38 @@ pub fn ground<'a>(sim: &SimRefs<'a>) -> Ground<'a> {
     }
 }
 
+/// Wie genau `viewer` die Flotten von `subject` sieht: Faktoren auf die wahren Zahlen, aus
+/// derselben Schätzung wie das Fenster „Analyse“ (`Ground::fleet_estimate`). Eigene Flotten
+/// und Beobachter ohne Gemeinschaft sehen genau (1, 1).
+pub fn fleet_band(sim: &SimRefs, viewer: Option<PolityId>, subject: PolityId) -> (f32, f32) {
+    let Some(viewer) = viewer.filter(|viewer| *viewer != subject) else {
+        return (1.0, 1.0);
+    };
+    let truth = sim::diplomacy::survey::fleet_value(sim.data, sim.fleets, subject) as f32;
+    if truth <= 0.0 {
+        return (1.0, 1.0);
+    }
+    let estimate = ground(sim).fleet_estimate(Some(viewer), subject);
+    (estimate.lo / truth, estimate.hi / truth)
+}
+
+/// Eine Zahl, wie sie durch die Schätzung erscheint: genau oder als Spanne „12–20“.
+pub fn band_text(value: f64, band: (f32, f32)) -> String {
+    let lo = (value * band.0 as f64).floor().max(0.0);
+    let hi = (value * band.1 as f64).ceil().max(lo);
+    if (band.0 - 1.0).abs() < 1e-6 && (band.1 - 1.0).abs() < 1e-6 {
+        super::format::grouped(value.round())
+    } else if hi - lo < 0.5 {
+        format!("etwa {}", super::format::grouped(lo))
+    } else {
+        format!(
+            "{}–{}",
+            super::format::grouped(lo),
+            super::format::grouped(hi)
+        )
+    }
+}
+
 /// Datum eines Spieltags.
 pub fn date(day: u64) -> String {
     date_of_tick(day * TICKS_PER_DAY).to_string()
@@ -2068,5 +2100,238 @@ mod tests {
             cast.trader,
             TreatyKind::NonAggression
         ));
+    }
+
+    /// Ein Vorschlag der ersten anderen Gemeinschaft an uns, schon offen.
+    fn incoming(game: &mut TestGame, me: PolityId, other: PolityId, deal: Deal) -> u32 {
+        command(game, other, SimCommand::Propose { to: me, deal });
+        run(game, 3);
+        game.resource::<Diplomacy>()
+            .proposals
+            .iter()
+            .find(|open| open.from == other && open.to == me)
+            .expect("Vorschlag an uns")
+            .id
+    }
+
+    #[test]
+    fn a_queued_answer_shows_which_it_is_and_can_be_taken_back() {
+        let (mut game, me, other) = with_window();
+        let id = incoming(&mut game, me, other, Deal::Treaty(TreatyKind::Trade));
+        game.click_on(&format!("{DECLINE}: Nr. {id}"));
+        game.frames(3);
+        // Bei stehender Zeit steht da, was vorgemerkt ist, nicht zwei graue Knöpfe.
+        assert!(game.text(QUEUED_DECLINE).is_some());
+        assert!(game.text(QUEUED_ACCEPT).is_none());
+        assert!(game.button(&format!("{ACCEPT}: Nr. {id}")).is_none());
+        // Zurücknehmen und anders entscheiden.
+        game.click_on(&format!("{UNDO}: Nr. {id}"));
+        game.frames(3);
+        assert!(game.resource::<CommandQueue>().pending.is_empty());
+        game.click_on(&format!("{ACCEPT}: Nr. {id}"));
+        game.frames(3);
+        assert!(game.text(QUEUED_ACCEPT).is_some());
+        run(&mut game, 3);
+        assert!(
+            game.resource::<Diplomacy>()
+                .has_treaty(me, other, TreatyKind::Trade)
+        );
+    }
+
+    #[test]
+    fn our_own_refusal_is_not_shown_with_a_reason_of_ours() {
+        let (mut game, me, other) = with_window();
+        let id = incoming(&mut game, me, other, Deal::Treaty(TreatyKind::Trade));
+        game.click_on(&format!("{DECLINE}: Nr. {id}"));
+        run(&mut game, 3);
+        let name = game.resource::<Polities>().get(other).name.clone();
+        let line = game
+            .labels()
+            .into_iter()
+            .map(|(text, _)| text)
+            .find(|text| text.contains(&format!("von {name}: abgelehnt")))
+            .expect("die Ablehnung steht im Eingang");
+        assert!(!line.contains("(Grund:"), "{line}");
+    }
+
+    #[test]
+    fn handing_over_our_own_lead_is_marked_and_asks_again() {
+        let (mut game, me, other) = with_window();
+        let id = incoming(&mut game, me, other, Deal::Protectorate { ward: me });
+        // Annehmen ist rot beschriftet und sagt, dass danach nur noch zugesehen wird.
+        assert!(game.text(LOSES_CONTROL).is_some());
+        game.click_on(&format!("{ACCEPT}: Nr. {id}"));
+        game.frames(3);
+        // Erst die Rückfrage, noch kein Befehl.
+        assert!(game.resource::<CommandQueue>().pending.is_empty());
+        game.click_on(&format!("{CONFIRM_NO}: Nr. {id}"));
+        game.frames(3);
+        assert!(game.button(&format!("{CONFIRM_YES}: Nr. {id}")).is_none());
+        game.click_on(&format!("{ACCEPT}: Nr. {id}"));
+        game.frames(3);
+        game.click_on(&format!("{CONFIRM_YES}: Nr. {id}"));
+        game.frames(2);
+        assert!(matches!(
+            game.resource::<CommandQueue>().pending.first().map(|queued| &queued.command),
+            Some(SimCommand::AnswerProposal { accept: true, .. })
+        ));
+        assert!(ends_player_control(&Deal::Merge { lead: other }, me));
+        assert!(!ends_player_control(&Deal::Merge { lead: me }, me));
+        assert!(!ends_player_control(&Deal::Protectorate { ward: other }, me));
+    }
+
+    #[test]
+    fn an_incoming_proposal_and_a_war_on_us_halt_the_time() {
+        let (mut game, me, other) = with_window();
+        *game.world_mut().resource_mut::<SimSpeed>() = SimSpeed {
+            paused: false,
+            level: 5,
+        };
+        game.frames(4);
+        assert!(!game.resource::<SimSpeed>().paused, "nichts Neues, die Zeit läuft");
+        command(
+            &mut game,
+            other,
+            SimCommand::Propose {
+                to: me,
+                deal: Deal::Treaty(TreatyKind::Trade),
+            },
+        );
+        let mut frames = 0;
+        while !game.resource::<SimSpeed>().paused {
+            game.frames(1);
+            frames += 1;
+            assert!(frames < 60, "die Zeit hält nicht an");
+        }
+        let name = game.resource::<Polities>().get(other).name.clone();
+        let text = game.resource::<crate::session::Notice>().text.clone();
+        assert!(text.contains(&format!("{name} schlägt vor")), "{text}");
+        // Ein Krieg gegen uns hält ebenso an.
+        game.world_mut().resource_mut::<SimSpeed>().paused = false;
+        command(
+            &mut game,
+            other,
+            SimCommand::DeclareWarWithAim {
+                target: me,
+                aim: WarAim::Limited,
+            },
+        );
+        let mut frames = 0;
+        while !game.resource::<SimSpeed>().paused {
+            game.frames(1);
+            frames += 1;
+            assert!(frames < 60, "die Zeit hält nicht an");
+        }
+        assert!(game.resource::<Diplomacy>().at_war(me, other));
+        let text = game.resource::<crate::session::Notice>().text.clone();
+        assert!(text.contains(&format!("{name} erklärt uns den Krieg")), "{text}");
+        // Was schon bekannt ist, hält nicht noch einmal an.
+        game.world_mut().resource_mut::<SimSpeed>().paused = false;
+        game.frames(10);
+        assert!(!game.resource::<SimSpeed>().paused);
+    }
+
+    #[test]
+    fn long_lock_reasons_wrap_and_the_window_keeps_its_width_above_the_chronicle() {
+        let (mut game, me, other) = with_window();
+        for size in [Vec2::new(1280.0, 720.0), Vec2::new(1600.0, 900.0)] {
+            game.resize(size);
+            game.frames(4);
+            let before = game.window_rect(TITLE).expect("Fenster").width();
+            // Wir unterstehen der anderen: Jede Stufe der Leiter ist gesperrt, mit einem
+            // langen Grund.
+            game.world_mut().resource_mut::<Diplomacy>().standing[me.index()] =
+                sim::diplomacy::Standing {
+                    overlord: Some(other),
+                    voluntary: true,
+                    since_day: 0,
+                };
+            game.frames(4);
+            let rect = game.window_rect(TITLE).expect("Fenster");
+            assert!(
+                (rect.width() - before).abs() < 2.0,
+                "{before} → {} bei {size:?}",
+                rect.width()
+            );
+            assert!(rect.right() <= size.x + 0.5);
+            // Das Fenster endet über der Chronik.
+            let entries: Vec<String> = game
+                .resource::<sim::chronicle::Chronicle>()
+                .entries
+                .iter()
+                .map(|entry| entry.text.clone())
+                .collect();
+            let chronicle_top = game
+                .labels()
+                .into_iter()
+                .filter(|(text, _)| entries.iter().any(|entry| text.contains(entry.as_str())))
+                .map(|(_, rect)| rect.top())
+                .fold(f32::INFINITY, f32::min);
+            assert!(chronicle_top.is_finite(), "die Chronik zeigt etwas");
+            assert!(
+                rect.bottom() <= chronicle_top,
+                "{rect:?} reicht über die Chronik ({chronicle_top})"
+            );
+            game.world_mut().resource_mut::<Diplomacy>().standing[me.index()] =
+                sim::diplomacy::Standing::default();
+            game.frames(4);
+        }
+    }
+
+    #[test]
+    fn foreign_fleets_are_shown_as_the_estimate_and_never_exactly() {
+        use sim::diplomacy::sight::Ground;
+        use sim::fleet::Fleets;
+        let (mut game, me, _) = with_window();
+        game.world_mut().resource_mut::<UiState>().diplomacy.open = false;
+        game.frames(20);
+        let (expected, fleet_line) = {
+            let world = game.world();
+            let ground = Ground::of_world(world).expect("Partie");
+            let fleets = world.resource::<Fleets>();
+            let band = |other: PolityId| {
+                let truth = sim::diplomacy::survey::fleet_value(ground.data, fleets, other) as f32;
+                let estimate = ground.fleet_estimate(Some(me), other);
+                (estimate.lo / truth, estimate.hi / truth)
+            };
+            let expected: Vec<(String, String)> = world
+                .resource::<Polities>()
+                .alive()
+                .filter(|polity| polity.id != me)
+                .filter(|polity| fleets.of(polity.id).next().is_some())
+                .map(|polity| {
+                    let ships: usize = fleets.of(polity.id).map(|fleet| fleet.ships.len()).sum();
+                    (band_text(ships as f64, band(polity.id)), ships.to_string())
+                })
+                .collect();
+            let foreign = fleets
+                .list
+                .iter()
+                .find(|fleet| fleet.alive && fleet.owner != me && fleet.is_docked())
+                .expect("eine fremde Flotte");
+            let strength = band_text(foreign.strength as f64, band(foreign.owner));
+            (expected, (foreign.system, foreign.name.clone(), strength))
+        };
+        assert!(!expected.is_empty());
+        for (shown, exact) in &expected {
+            assert_ne!(shown, exact, "die genaue Zahl steht nicht da");
+            assert!(game.text(shown).is_some(), "keine Spanne „{shown}“");
+        }
+        // Im Flottenfenster: fremde Flotten im gewählten System mit Klassen und der Spanne
+        // ihrer Stärke.
+        let (system, name, strength) = fleet_line;
+        *game.world_mut().resource_mut::<crate::map::Selection>() = crate::map::Selection {
+            system: Some(system),
+            planet: None,
+        };
+        game.world_mut().resource_mut::<UiState>().fleets_open = true;
+        game.frames(4);
+        let line = game
+            .labels()
+            .into_iter()
+            .map(|(text, _)| text)
+            .find(|text| text.starts_with(&format!("{name} · ")))
+            .expect("die fremde Flotte steht im Fenster");
+        assert!(line.contains(&format!("Stärke {strength}")), "{line}");
     }
 }

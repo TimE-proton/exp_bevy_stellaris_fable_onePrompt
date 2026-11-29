@@ -308,6 +308,11 @@ fn draw_ui(
         speed.paused = true;
         ui_state.menu_open = false;
     }
+    if sim.as_ref().is_some_and(|sim| sim.endgame.ended()) {
+        // Nach dem Ausgang ist nichts mehr eine Neuigkeit: Das Endbild sagt, was aus allen
+        // und aus der eigenen Gemeinschaft wurde; die Chronik bewahrt den Rest.
+        practice.endings.messages.clear();
+    }
     let refs = sim.as_ref().map(|sim| SimRefs {
         data: &data,
         galaxy: &sim.galaxy,

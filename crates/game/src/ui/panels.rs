@@ -981,17 +981,30 @@ fn polities_panel(
                 ui.label(sim.galaxy.planets_of(polity.id).count().to_string());
                 ui.label(population(people));
                 ui.label(percent((people / total.max(1.0)) as f32));
-                // Die Gemeinschaften rüsten selbst: Die Zahl zeigt, wer wie stark ist.
+                // Die Gemeinschaften rüsten selbst: Die Zahl zeigt, wer wie stark ist. Genau
+                // kennt sie nur jede Gemeinschaft selbst; von den anderen steht die Spanne,
+                // die auch das Fenster „Analyse“ nennt.
                 let (fleets, ships) = sim
                     .fleets
                     .of(polity.id)
                     .fold((0, 0), |(fleets, ships), fleet| {
                         (fleets + 1, ships + fleet.ships.len())
                     });
-                ui.label(ships.to_string()).on_hover_text(format!(
-                    "{ships} Schiffe in {fleets} {}",
-                    if fleets == 1 { "Flotte" } else { "Flotten" }
-                ));
+                let band = diplomacy::fleet_band(sim, sim.config.player, polity.id);
+                let shown = diplomacy::band_text(ships as f64, band);
+                let hover = if band == (1.0, 1.0) {
+                    format!(
+                        "{ships} Schiffe in {fleets} {}",
+                        if fleets == 1 { "Flotte" } else { "Flotten" }
+                    )
+                } else {
+                    format!(
+                        "Geschätzt: {shown} Schiffe. Genau kennt die Zahl nur {} selbst; die \
+                         Spanne wird enger mit mehr Einblick (Fenster „Analyse“).",
+                        polity.name
+                    )
+                };
+                ui.label(shown).on_hover_text(hover);
                 match sim.config.player {
                     Some(player) if player != polity.id && polity.alive => {
                         let status = diplomacy::status(sim, player, polity.id);

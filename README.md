@@ -210,7 +210,8 @@ Mit Meilenstein 4 führt der Spieler Flotten und Werften, sieht den Staatshausha
 die Forschung, verfolgt die Gefechte der Partie in 3D und kann Schiffe stilllegen; die
 anderen Gemeinschaften rüsten, führen ihre Flotten und legen Schiffe still, ohne dass
 jemand sie lenkt. Die Liste der Gemeinschaften rechts nennt je Gemeinschaft die Zahl ihrer
-Schiffe und den Stand der Beziehung zur eigenen (Krieg, Waffenruhe, Embargo, Verträge,
+Schiffe (genau nur die eigene; von den anderen die Spanne aus unserem Einblick, dieselbe wie
+im Fenster „Analyse“) und den Stand der Beziehung zur eigenen (Krieg, Waffenruhe, Embargo, Verträge,
 Frieden, Schützling, Oberhaupt); ein Klick darauf öffnet das Fenster „Diplomatie“ bei ihr.
 Unter der Liste stehen jeder laufende Krieg und jede Waffenruhe mit ihren verbleibenden
 Tagen.
@@ -265,8 +266,12 @@ durch Gefechte gegen sie; was Gefechte an Einblick bringen, verblasst ohne neue 
 „Diplomatie“ in der Kopfleiste (F2) öffnet das Fenster der Beziehungen. Oben steht der
 **Eingang**: Vorschläge an die eigene Gemeinschaft mit ihrer Frist und den Knöpfen
 „Annehmen“ und „Ablehnen“, darunter der Ausgang (eigene Vorschläge, „Zurückziehen“) und
-die zuletzt erledigten mit dem Grund einer Ablehnung. Die Zahl am Knopf der Kopfleiste
-nennt die offenen Vorschläge an uns. Links stehen die anderen Gemeinschaften mit dem Stand
+die zuletzt erledigten mit dem Grund einer Ablehnung (bei einer eigenen Ablehnung: wie die
+anderen sie lesen). Der Eingang ist fest hoch und rollt, damit neue Einträge die Knöpfe
+darunter nicht verschieben. Bei stehender Zeit steht nach einer Antwort „Vorgemerkt:
+annehmen“ oder „Vorgemerkt: ablehnen“ mit „Rückgängig“. Ein neuer Vorschlag an uns, ein
+Krieg, den uns jemand erklärt, und eine Vereinigung, die möglich wird, halten die Zeit an
+und melden es. Die Zahl am Knopf der Kopfleiste nennt die offenen Vorschläge an uns. Links stehen die anderen Gemeinschaften mit dem Stand
 der Beziehung und der Spannung; rechts die gewählte:
 
 | Abschnitt | Inhalt und Handlungen |
@@ -277,10 +282,11 @@ der Beziehung und der Spannung; rechts die gewählte:
 | Verträge | die sechs Stufen mit ihrem Stand: besteht seit, gekündigt zum, möglich oder der Grund, warum nicht; „Vorschlagen“ und „Kündigen“ |
 | Handel und Grenzen | Embargo beider Seiten mit „Embargo verhängen/aufheben“, Durchfahrt beider Seiten mit „Durchfahrt gewähren/entziehen“, laufender Tribut |
 | Nähe und Verflechtung | kulturelle Nähe, Beteiligungen in beide Richtungen, Handelsabhängigkeit, Verflechtung gegen die Schwelle der Vereinigung und, unter einer Union, wie lange ihre Bedingungen gehalten haben |
-| Schutz und Vereinigung | „Um Schutz bitten“, „Schutz anbieten“, „Vereinigung unter unserer/ihrer Führung“; bei einem eigenen Schützling „In die Eigenständigkeit entlassen“ |
+| Schutz und Vereinigung | „Um Schutz bitten“, „Schutz anbieten“, „Vereinigung unter unserer/ihrer Führung“; bei einem eigenen Schützling „In die Eigenständigkeit entlassen“. Was die eigene Gemeinschaft unterstellt oder aufgehen lässt (um Schutz bitten, Vereinigung unter ihrer Führung, ebenso das Annehmen solcher Vorschläge), ist rot, sagt, dass der Spieler danach nur noch zusieht, und gilt erst nach „Ja, wirklich“ |
 
 Was die Simulation ablehnen würde, ist gesperrt, und der Schwebetext nennt ihren Grund;
-ein vorgemerkter Befehl wird nicht noch einmal angeboten. Frieden gibt es nur als
+lange Gründe stehen umbrochen in der Leiter, das Fenster behält seine Breite und endet über
+der Chronik; ein vorgemerkter Befehl wird nicht noch einmal angeboten. Frieden gibt es nur als
 Vorschlag, dem die Gegenseite zustimmen muss. In der Gründerzeit (den ersten
 `founding_years` Jahren) sagt eine Zeile unter dem Eingang, dass die anderen
 Gemeinschaften noch jede Bindung ablehnen; ein Krieg im Endkampf zweier Souveräne sagt
@@ -306,7 +312,13 @@ Verbünde es noch gibt (je einer als Punkt in seiner Farbe), wie lange ihre Zahl
 stillsteht und ob der Endkampf gilt, der führende Verbund mit seinem Anteil an allen
 Menschen und der Tendenz (Metamorphose oder Auslöschung, bliebe er allein), ein Balken aus
 den Menschen, die ihm beitraten (grün) und die genommen wurden (rot), und die Gefahr des
-Zusammenbruchs (Bevölkerung gegen ihren Höchststand). Ihr Schwebetext erklärt beide Enden.
+Zusammenbruchs (Bevölkerung gegen ihren Höchststand). Führend heißt ein Verbund erst mit
+einem Fünftel mehr Menschen als der zweitgrößte; bis dahin, und solange ihm niemand
+beitrat und nichts genommen wurde, ist die Tendenz „offen“. Darunter stehen rot die
+**Warnungen**: eigene Regionen, die einer anderen Gemeinschaft zuneigen (unruhig oder
+autonom und mit viel Fremdbesitz), ein offener Vorschlag zum Gesamtbeitritt (Schutz oder
+Vereinigung) und ein Aufmarsch an unserer Grenze (Flotten von Kriegsgegnern oder
+Feindseligen in oder neben unseren Systemen). Ihr Schwebetext erklärt beide Enden.
 Die Zahlen stammen aus derselben Zählung, über die der Kern entscheidet.
 
 Ist die Partie entschieden, steht die Simulation still, die Zeitsteuerung der Kopfleiste
@@ -319,7 +331,8 @@ vorher aufgegangen, unterstellt oder beendet, oder Beobachter) und wie viele
 Gemeinschaften noch bestehen. „Weiter ansehen“ gibt die stillstehende Galaxie frei, mit
 Karte, Fenstern und Chronik; „Endbild zeigen“ in der Leiste holt es zurück. „Hauptmenü“
 beendet die Partie. Das Endbild erscheint je geladener Partie einmal von selbst, auch
-beim Laden eines entschiedenen Spielstands; Befehle nimmt das Spiel danach nicht mehr an.
+beim Laden eines entschiedenen Spielstands; Befehle nimmt das Spiel danach nicht mehr an,
+und Meldungen über das Ende einzelner Gemeinschaften, die noch ungelesen waren, entfallen.
 
 ### Staat und Haushalt
 
@@ -355,7 +368,8 @@ Knopf steht, was der Verkauf der Bauteile am heutigen Markt bringt und was die F
 danach im Monat weniger kostet. „Auf der Karte zeigen“ führt die Karte zur Flotte. Ein
 gesperrter Knopf nennt den Grund, mit dem die Simulation den Befehl ablehnen würde,
 daneben oder im Schwebetext. Liegen fremde Flotten im gewählten System, nennt das Fenster
-auch sie.
+auch sie, aber nur mit den Klassen, die sie führen, und ihrer Stärke als Spanne aus unserem
+Einblick; genaue Zahlen kennt nur ihr Besitzer.
 
 | Zustand | Was die Flotte annimmt |
 |---|---|

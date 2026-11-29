@@ -288,6 +288,31 @@ pub fn ships_by_class(data: &GameData, fleet: &Fleet) -> String {
     }
 }
 
+/// Welche Klassen eine fremde Flotte führt, ohne ihre Zahl.
+pub fn class_mix(data: &GameData, fleet: &Fleet) -> String {
+    let mut present = [false; 6];
+    for ship in &fleet.ships {
+        present[data.designs[ship.design as usize].stats.class.index()] = true;
+    }
+    let parts: Vec<&str> = [
+        ShipClass::Carrier,
+        ShipClass::Battleship,
+        ShipClass::Cruiser,
+        ShipClass::Frigate,
+        ShipClass::Corvette,
+        ShipClass::Fighter,
+    ]
+    .into_iter()
+    .filter(|class| present[class.index()])
+    .map(|class| class.plural())
+    .collect();
+    if parts.is_empty() {
+        "keine Schiffe".into()
+    } else {
+        parts.join(", ")
+    }
+}
+
 /// Wo die Flotte steht; mit einer Route das zuletzt verlassene System und ihr Ziel.
 pub(crate) fn location(sim: &SimRefs, fleet: &Fleet) -> String {
     let here = &sim.galaxy.system(fleet.system).name;
@@ -550,16 +575,23 @@ fn fleets_tab(
             });
             for fleet in others {
                 let owner = sim.polities.get(fleet.owner);
+                // Fremde Flotten zeigen nur, welche Klassen sie führen, und ihre Stärke als
+                // Spanne aus unserem Einblick, wie das Fenster „Analyse“.
+                let band = super::diplomacy::fleet_band(sim, Some(player), fleet.owner);
                 ui.label(
                     RichText::new(format!(
                         "{} · {} · Stärke {} · {} · {}",
                         fleet.name,
-                        ships_by_class(sim.data, fleet),
-                        decimal(fleet.strength as f64, 0),
+                        class_mix(sim.data, fleet),
+                        super::diplomacy::band_text(fleet.strength as f64, band),
                         fleet.stance.label(),
                         FleetState::of(fleet, sim.battles).label()
                     ))
                     .color(color32(owner.color)),
+                )
+                .on_hover_text(
+                    "Wie viele Schiffe welcher Klasse und wie stark genau, weiß nur ihr \
+                     Besitzer; die Spanne wird enger mit mehr Einblick.",
                 );
             }
         }

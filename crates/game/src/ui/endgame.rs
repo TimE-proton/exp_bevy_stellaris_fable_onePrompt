@@ -1221,7 +1221,6 @@ mod tests {
             assert!(at.y < 80.0, "oben in der Tafel: {at:?}");
             assert!(game.text(&sovereigns_label(count)).is_some());
             let polities = game.resource::<sim::polity::Polities>().clone();
-            assert!(game.text(&polities.get(leader.head).name).is_some());
             if !clear {
                 assert!(
                     game.labels()
@@ -1230,6 +1229,7 @@ mod tests {
                 );
                 continue;
             }
+            assert!(game.text(&polities.get(leader.head).name).is_some());
             let line = format!(
                 "beigetreten {} · genommen {}",
                 population(leader.joined),
@@ -1318,6 +1318,87 @@ mod tests {
         game.click_on(TO_MENU);
         game.frames(10);
         assert_eq!(game.state(), AppState::MainMenu);
+    }
+
+    #[test]
+    fn a_decided_save_shows_its_end_screen_on_loading_and_again_on_reloading() {
+        let (data, mut state) = fresh();
+        state.clock = SimClock {
+            tick: (DAYS_PER_MONTH - 2) * TICKS_PER_DAY,
+        };
+        before_metamorphosis(&mut state);
+        // Bis zum Ende rechnen und den entschiedenen Stand speichern.
+        let mut sim = sim::harness::Headless::from_save(
+            data.clone(),
+            SaveGame {
+                format: SAVE_FORMAT,
+                data_hash: data.hash,
+                state,
+            },
+        );
+        while sim.outcome().is_none() {
+            sim.run_days(1);
+            assert!(sim.clock().day() < 400, "die Partie endet nicht");
+        }
+        let path = save(&data, &sim.state(), "entschieden");
+        let mut game = TestGame::start(&format!("--load {}", path.display()));
+        game.frames(8);
+        assert!(game.button(LOOK_ON).is_some(), "Endbild nach dem Laden");
+        assert!(game.resource::<SimSpeed>().paused);
+        game.click_on(LOOK_ON);
+        game.frames(10);
+        assert!(game.button(LOOK_ON).is_none());
+        // Dieselbe Partie noch einmal geladen, mitten im Spiel: Das Endbild erscheint
+        // wieder, genau einmal.
+        game.send(crate::session::SessionRequest::Load(path.clone()));
+        game.frames(12);
+        let _ = std::fs::remove_file(&path);
+        assert!(game.button(LOOK_ON).is_some(), "Endbild nach erneutem Laden");
+        game.click_on(LOOK_ON);
+        game.frames(20);
+        assert!(game.button(LOOK_ON).is_none(), "nur einmal von selbst");
+    }
+
+    #[test]
+    fn notices_from_before_the_end_do_not_appear_after_it() {
+        let (data, mut state) = fresh();
+        state.clock = SimClock {
+            tick: (DAYS_PER_MONTH - 2) * TICKS_PER_DAY,
+        };
+        before_metamorphosis(&mut state);
+        let path = save(&data, &state, "meldung_vor_dem_ende");
+        let mut game = TestGame::start(&format!("--load {}", path.display()));
+        game.frames(6);
+        let _ = std::fs::remove_file(&path);
+        // Eine Meldung, die vor dem Ausgang noch ungelesen ist.
+        game.world_mut()
+            .resource_mut::<crate::endings::Endings>()
+            .messages
+            .push(crate::endings::EndMessage {
+                polity: PolityId(1),
+                name: "Testgemeinschaft".into(),
+                color: (0.5, 0.5, 0.5),
+                date: Date::from_day(0),
+                text: "Testgemeinschaft besteht nicht mehr.".into(),
+                player: false,
+                title: crate::endings::TITLE_OTHER,
+            });
+        game.key(KeyCode::Digit6);
+        let mut frames = 0;
+        while !game.resource::<Endgame>().ended() {
+            game.frames(1);
+            frames += 1;
+            assert!(frames < 400, "die Partie endet nicht");
+        }
+        game.frames(3);
+        game.click_on(LOOK_ON);
+        game.frames(6);
+        assert!(game.text(crate::endings::TITLE_OTHER).is_none());
+        assert!(
+            game.resource::<crate::endings::Endings>()
+                .messages
+                .is_empty()
+        );
     }
 
     #[test]
