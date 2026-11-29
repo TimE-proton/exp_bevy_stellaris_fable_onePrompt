@@ -297,7 +297,8 @@ pub fn in_game(
         .default_size(430.0)
         .size_range(300.0..=640.0)
         .show(root, |ui| left_panel(ui, sim, state, selection, actions));
-    egui::Panel::right("gemeinschaften")
+    let guide = state.tutorial.shown();
+    let right_panel = egui::Panel::right("gemeinschaften")
         .resizable(true)
         .default_size(290.0)
         // Breit genug für lange Namen neben dem Stand der Beziehung („untersteht“).
@@ -321,7 +322,12 @@ pub fn in_game(
     let ctx = root.ctx().clone();
     battle_markers(&ctx, root.available_rect_before_wrap(), markers, actions);
     let shown_planet = shown_planet(sim, selection);
-    let area = window_area(&ctx, bar.response.rect.bottom());
+    let mut area = window_area(&ctx, bar.response.rect.bottom());
+    if guide {
+        // Die Fenster bleiben links der rechten Tafel: Der Begleiter der Einführung soll
+        // lesbar bleiben, während der Spieler tut, was er erklärt.
+        area.max.x = area.max.x.min(right_panel.response.rect.left());
+    }
     economy::chains_window(&ctx, area, sim, &mut state.chains_open, shown_planet);
     economy::flows_window(&ctx, area, sim, &mut state.flows_open, None);
     fleets::fleets_window(&ctx, area, sim, state, selection, actions);

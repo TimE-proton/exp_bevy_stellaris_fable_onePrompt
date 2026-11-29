@@ -564,14 +564,20 @@ pub fn guide(ui: &mut egui::Ui, tutorial: &mut TutorialUi) {
     });
     progress(ui, tutorial);
     let Some(step) = tutorial.current() else {
-        ui.add(
-            egui::Label::new(
-                RichText::new("Geschafft: Sie kennen jetzt alle Teile des Spiels.")
-                    .color(DONE_COLOR)
-                    .strong(),
+        let done = tutorial
+            .marks
+            .iter()
+            .filter(|mark| **mark == Mark::Done)
+            .count();
+        let headline = if done == STEPS.len() {
+            "Geschafft: Sie kennen jetzt alle Teile des Spiels.".to_string()
+        } else {
+            format!(
+                "Die Einführung ist zu Ende: {done} von {} Schritten erledigt.",
+                STEPS.len()
             )
-            .wrap(),
-        );
+        };
+        ui.add(egui::Label::new(RichText::new(headline).color(DONE_COLOR).strong()).wrap());
         ui.add(
             egui::Label::new(detail(
                 "Die Partie geht als ganz gewöhnliche weiter. Die Hilfe (F1) nennt jederzeit \

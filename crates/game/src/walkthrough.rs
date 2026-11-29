@@ -649,6 +649,19 @@ fn the_tutorial_guide_fits_beside_the_map_at_both_sizes() {
                     "{at:?} rechts in der Tafel über der Chronik bei {size:?}"
                 );
             }
+            if step == 7 {
+                // Ein breites Fenster bleibt links des Begleiters und deckt ihn nicht zu.
+                game.key(KeyCode::F2);
+                game.frames(3);
+                let window = game.window_rect(crate::ui::diplomacy::TITLE).expect("Fenster");
+                let heading = game.text(tutorial::TITLE).expect("Überschrift");
+                assert!(
+                    window.right() <= heading.x - 30.0,
+                    "{window:?} deckt den Begleiter bei {heading:?} ({size:?})"
+                );
+                game.key(KeyCode::F2);
+                game.frames(10);
+            }
             // Die Endspiel-Leiste oben in der Tafel bleibt sichtbar.
             let bar = game.text(crate::ui::endgame::BAR_TITLE).expect("Leiste");
             assert!(bar.y < 90.0, "{bar:?}");
