@@ -491,10 +491,11 @@
                 // Dazu je Tag Sold und Wartung der Flotte im Verhältnis zum Wert der
                 // Beute, mal upkeep_weight: Eine Flotte über dem Ziel fehlt überall sonst.
                 // Gezahlt wird beides auch im Hafen; es zählt nur der entgangene Nutzen.
-                // Gemessen (8 Seeds, 60 Jahre, Vorgabe feldzug): Mit 0,3, loss_weight 2 und
-                // prize_weight 1 fielen 86 % der Welten im Sturm, 13 % ausgehungert, 1 %
-                // unter Beschuss; mit 0,12 und loss_weight 3,5 (und haste 4) entscheidet die
-                // Stärke der Garnison.
+                // Gemessen (8 Seeds, 60 Jahre, nach dem Weg, der die meisten Tage galt): Mit
+                // 0,3, loss_weight 2 und haste 3 fielen unter der Vorgabe feldzug 64 % der
+                // Welten im Sturm, 35 % durch Aushungern und 1 % unter Beschuss; mit 0,12,
+                // 3,5, haste 4 und prize_ruthless 1,5 sind es 49, 48 und 3 %, ohne Vorgabe
+                // 35, 60 und 4 %: Es entscheidet die Stärke der Garnison.
                 upkeep_weight: 0.12,
                 loss_weight: 3.5,
                 prize_weight: 1.0,

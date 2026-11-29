@@ -804,8 +804,8 @@ Forschungsetat unter `research`.
 - **Eigenes Gebiet.** Einkaufen kann eine Gemeinschaft für Flotten und Werften in jedem
   System, in dem sie eine Welt besitzt, auch wenn dort eine andere die Mehrheit stellt.
   Liegt sie mit dieser im Krieg, verkauft deren Kontor ihr nichts.
-- **Nachschub.** Im eigenen, nicht blockierten Gebiet fasst eine Flotte Munition und
-  Treibstoff vom Markt nach, bezahlt aus der Staatskasse. Marschieren kostet Treibstoff,
+- **Nachschub.** Im eigenen, nicht blockierten Gebiet und in den Häfen von Verbündeten
+  fasst eine Flotte Munition und Treibstoff vom Markt nach, bezahlt aus der Staatskasse. Marschieren kostet Treibstoff,
   und auch wer in einem System liegt, verbraucht täglich einen Anteil seines Tanks
   (`fuel_per_day`). Zu Hause kauft der Staat ihn laufend nach; fern der Heimat läuft eine
   Flotte in Monaten trocken. Mit leerem Tank schleppt sie sich nur noch mit einem
@@ -901,8 +901,21 @@ für die Gemeinschaft des Spielers und nur, wenn sich etwas ändern soll.
   andere nur ausgewichen, und dann gilt `elusive_days`, auch wenn sie im eigenen Gebiet
   steht. Marschiert wird außerhalb eines Angriffs nur auf Wegen, an denen kein Gegner
   steht. Gibt es keinen solchen Weg, läuft eine Flotte fern jedem Hafen trotzdem den
-  nächsten an (zuerst einen, an dem kein Gegner steht): Wer liegen bleibt, fährt seinen
-  Tank leer und liegt danach fest.
+  nächsten an (zuerst einen, an dem kein Gegner steht), aber keinen, an dem eine Flotte
+  liegt, mit der sie eben im Gefecht stand: Dort wiche die eine der anderen nur wieder
+  aus, Gefecht um Gefecht. Aus demselben Grund geht sie nicht an ihren Warteplatz,
+  solange eine solche Flotte dort steht.
+- **Häfen.** Als Hafen zählt der KI jedes System, in dem ihre Flotten Vorräte fassen
+  können: das eigene Gebiet und die Häfen von Verbündeten (`supply_port`), nicht
+  blockiert. Werften zählen nur im eigenen Gebiet. Einem Eindringling stellt sich eine
+  Flotte, die nicht in einem Hafen liegt und deren Tank für den Weg nicht reicht, erst
+  nach dem Auftanken. Was nach dem Rückweg von einer Unternehmung im Tank bleiben soll,
+  ist ein Achtel (gemessen: mit einem Zwanzigstel kamen die Flotten leer an).
+- **Zugang.** Jeder Marschbefehl der KI geht durch `Hand::move_fleet`; bei geschlossenen
+  Grenzen (`diplomacy.closed_borders`) prüft die Hand ihn vorher wie der Kern (Ziel
+  betretbar, Weg nur durch offenes Gebiet, hinaus aus einem System, das nicht mehr
+  offensteht, durch das Gebiet desselben Besitzers) und erteilt keinen, den er ablehnte.
+  Wege und Entfernungen plant die Führung über dieselben Systeme (`roads_from`).
 - **Entsatz und Feldzüge.** Wird eine eigene Welt belagert, geht die Flotte dorthin
   zuerst, die Hauptwelt voran, und stellt sich dem Belagerer ab `siege.relief_odds`.
   Flotten, die belagern oder einen Feldzug gegen eine Welt führen
@@ -1084,6 +1097,14 @@ ohne Zufall; Prognose, Tests und Partie rufen dieselbe.
   Frieden nicht selbst schließen. Nachschub fährt mit den Truppen: Gehen die letzten
   Verbände einer Flotte von Bord, geht ihr Nachschub mit (zur Landungstruppe oder ins
   Depot der eigenen Welt, soweit es ihn fasst); ohne Truppe bleibt keiner an Bord.
+- **Truppen an Bord** zehren täglich von ihrem Nachschub, je Verband
+  `army_idle_supply` Verbandstage wie eine Truppe am Boden ohne Gefecht. Liegt ihre
+  Flotte in einem Hafen (eigen oder verbündet, nicht blockiert, nicht im Gefecht), kauft
+  der Staat den Nachschub am Markt des Systems auf `supply_days_cap` Tage nach, aus dem
+  Rüstungsetat wie beim Einschiffen. Ist er aufgebraucht, schmilzt die Truppe um
+  `strand_rate` je Tag; dass die letzte Ration verzehrt ist, meldet die Chronik. Hält die
+  Flotte den Orbit über eigenen Truppen am Boden, geht ihr Nachschub zu ihnen, bis auf
+  einen Monat für die Verbände, die noch an Bord sind.
 - **Orbit.** Belagern kann eine Flotte, die im System liegt, einsatzbereit ist und
   Treibstoff hat. Im Orbit verbraucht sie, was jede liegende Flotte verbraucht
   (`military.fuel_per_day`). Wer einen Planeten einschließt, sperrt sein System für
@@ -1186,7 +1207,11 @@ in `balance.ron` unter `military.ai.siege`.
   `sail_fuel` erreicht. Bevor sie den Sammelplatz und diesen Hafen verlässt, prüft sie
   das Ziel noch einmal wie bei der Wahl, mit den Häfen und der Schätzung von heute und
   den Truppen an Bord: Ging unterwegs ein näherer Hafen verloren oder wurde die Welt zu
-  stark, gibt sie auf, statt loszufahren. Belagerung: `BeginSiege`, danach jeden Tag die
+  stark, gibt sie auf, statt loszufahren. Auf dem Weg zum Sammelplatz und zu diesem
+  Hafen umgeht die Flotte Systeme, in denen Gegner stehen, soweit ein Umweg besteht
+  (`levers::waypoint`, Etappe um Etappe); reicht der Tank nicht bis zum Sammelplatz (nach
+  einer Belagerung, die bis an den Rückweg zum nächsten Hafen ausgeschöpft war), fasst
+  sie erst im nächsten Hafen Treibstoff. Belagerung: `BeginSiege`, danach jeden Tag die
   Wahl des Wegs. Die Flotte eines Feldzugs gehört nicht der Grundhaltung der
   Flotten (`AiState::is_reserved`); im Gefecht befiehlt die Grundhaltung auch ihr den
   Rückzug.
@@ -1200,10 +1225,21 @@ in `balance.ron` unter `military.ai.siege`.
   ausgehungert, wo die Vorräte knapp sind, der Tank reicht und der Orbit sicher ist;
   gestürmt gegen schwache Garnisonen, fern der eigenen Häfen und unter Zeitdruck;
   beschossen, wo beides nicht geht und kein Schild schützt, nie aber, wo die
-  Gemeinschaft selbst viel besitzt (`area_stake_max`). Gelandet wird, sobald der gewählte
-  Weg es vorsieht; unter Flächenbeschuss erst, wenn der Beschuss schon seit dem Vortag
-  gilt und die Probe des Sturms dann noch trägt. Geplündert wird, wenn die Kasse weniger als `sack_below_months`
-  Monate Flotte deckt.
+  Gemeinschaft selbst viel besitzt (`area_stake_max`). Verlorene Beute wiegt nur
+  1 − `prize_ruthless` × Raublust (Gewicht der Beute mal fehlende Vertragstreue der
+  verborgenen Haltung): Opportunistische und expansionistische Gemeinschaften beschießen
+  eher. Mit `upkeep_weight` 0,12 und `loss_weight` 3,5 entscheidet die Stärke der
+  Garnison: Eine starke wird ausgehungert, eine schwache gestürmt, mit teurer Flotte und
+  unter Zeitdruck eher gestürmt oder beschossen. Ist die Garnison vom Hunger geschwächt,
+  wird der Sturm billig, und die Führung stürmt zuletzt. Gelandet wird, sobald der
+  gewählte Weg es vorsieht; unter Flächenbeschuss erst, wenn der Beschuss schon seit dem
+  Vortag gilt und die Probe des Sturms dann noch trägt.
+- **Plündern** (`wants_sack`). Nie, wo die Gemeinschaft selbst mehr als
+  `area_stake_max` der Betriebe hält. Aus Not, wenn die Kasse weniger als
+  `sack_below_months` Monate Flotte deckt oder der Sold im Rückstand ist. Sonst, wenn die
+  Raublust mal 0,5 bis 1,5 nach dem Wagemut, und `sack_grudge` dazu, wenn der Verteidiger
+  eigenes Vermögen vernichtet oder geplündert hat, `sack_greed` erreicht: Wagemutige
+  Opportunistinnen und Expansionistinnen plündern, Kooperative und Misstrauische kaum.
 - **Aufheben.** Vor einem Entsatz, dem die Flotte nicht gewachsen ist; wenn der Rückweg
   sonst nicht mehr im Tank wäre (heim zum Auftanken, höchstens `sorties` Mal je
   Feldzug, und nur, wenn ein voller Tank vom nächsten Hafen aus über dem Ziel Zeit für
@@ -1247,7 +1283,9 @@ in `balance.ron` unter `military.ai.siege`.
   nichts. Einen Verteidigungsplan, den ein Drehbuch gesetzt hat, lässt sie stehen
   (`AiState::defense_hold`).
 
-Der Sweep `--preset feldzug` zeigt das in ganzen Partien; `crates/sim/tests/campaign.rs`
+Der Sweep `--preset feldzug` zeigt das in ganzen Partien, mit den Belagerungstagen je Weg,
+den gefallenen Welten nach dem überwiegenden Weg, den Plünderungen (je Seed in der
+Tabelle), der Beute und den Verbänden, die an Bord ohne Nachschub verloren gingen; `crates/sim/tests/campaign.rs`
 prüft einen solchen Krieg Tag für Tag und urteilt über mehrere Seeds zusammen: dass
 Gemeinschaften enden, Truppen nach einem Feldzug an Land gehen, geschrumpfte
 Gemeinschaften ihre Verteidigung kürzen und keine Flotte lange mit leerem Tank fern
@@ -1283,9 +1321,14 @@ eine Gemeinschaft diplomatisch tun kann, ist ein Befehl, für den Spieler wie f�
   Verbund, bei Verbündeten (Verteidigung, Union), im Krieg oder mit gewährter
   Durchfahrt; ihre Wege meiden alles andere, und wer den Zugang verliert (ein Friede, ein
   entzogenes Recht), darf durch dasselbe Gebiet hinaus. Die KI plant ihre Wege nach dem
-  Zugang und gewährt Durchfahrt, wem sie unter Nichtangriff verbunden ist. Der Schalter
-  steht vorerst aus: Eingeschaltet lehnt der Kern noch zu viele Marschbefehle der
-  Flottenführung ab (Warteplatz, Belagerung); bis dahin ändert gewährte Durchfahrt
+  Zugang und gewährt Durchfahrt, wem sie unter Nichtangriff verbunden ist; jeden
+  Marschbefehl prüft sie vorher wie der Kern. Der Schalter steht dennoch aus: Gemessen
+  (Vorgabe feldzug, 4 Seeds, 60 Jahre) lehnte der Kern eingeschaltet zwar nur noch
+  0,18 % der Befehle der KI ab (vor der Prüfung 30 %), aber die Flotten blieben fünf- bis
+  sechsmal so viele Tage mit leerem Tank liegen (3851 statt rund 600, längste Folge
+  1199 Tage): Flotten, die nach einem Frieden oder entzogener Durchfahrt in fremdem
+  Gebiet stehen und keinen Hafen mehr erreichen, und Flotten, deren Ziel unerreichbar
+  ist und die dann nirgends hinfahren. Bis das gelöst ist, ändert gewährte Durchfahrt
   nichts. Nachschub und Geleit gibt es in den Häfen jedes Verbündeten.
 - **Krieg** trägt ein Ziel (begrenzt oder Unterwerfung) und eine Bilanz aus genommener
   Bevölkerung, verlorenem Flottenwert und Kriegsmüdigkeit. Je größer der Vorsprung,

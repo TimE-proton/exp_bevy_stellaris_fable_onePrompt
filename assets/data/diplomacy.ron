@@ -97,9 +97,11 @@
         // Geschlossene Grenzen: Flotten brauchen für fremdes Gebiet Durchfahrt (eigener
         // Verbund, Verbündete, Krieg oder gewährte Durchfahrt). Die KI plant ihre Wege
         // danach und gewährt Durchfahrt unter Nichtangriff; wer den Zugang verliert, darf
-        // hinaus. Bleibt aus, bis die Flottenführung der KI (Warteplatz, Belagerung) ohne
-        // abgelehnte Marschbefehle damit zurechtkommt: Eingeschaltet lehnte der Kern in
-        // den Prüfungen bis zur Hälfte ihrer Befehle ab.
+        // hinaus. Die KI prüft jeden Marschbefehl vorher wie der Kern; eingeschaltet lehnte
+        // er so nur 0,18 % ihrer Befehle ab (vorher 30 %). Bleibt dennoch aus: Flotten,
+        // die in fremdem Gebiet den Zugang verlieren, erreichen oft keinen Hafen mehr und
+        // liegen mit leerem Tank fest (Vorgabe feldzug, 4 Seeds, 60 Jahre: 3851 statt
+        // rund 600 Flottentage, längste Folge 1199 Tage).
         closed_borders: false,
         // Gründerzeit: In den ersten Jahrzehnten besiedeln die Gemeinschaften nur.
         founding_years: 40,

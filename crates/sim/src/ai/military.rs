@@ -28,7 +28,7 @@ use crate::diplomacy::Diplomacy;
 use crate::economy::{BudgetMonth, Claim, Economy, to_credits};
 use crate::finance::Finance;
 use crate::fleet::{
-    Battles, BuildStatus, DRY_FUEL, Fleet, Fleets, Stance, fleet_claim, supply_base, supply_port,
+    Battles, BuildStatus, Fleet, Fleets, Stance, fleet_claim, supply_base, supply_port,
 };
 use crate::galaxy::Galaxy;
 use crate::ids::{FleetId, PolityId, ShipId, SystemId};
@@ -880,10 +880,7 @@ fn lead_at_war(
         let worn = plan.operations.get(&fleet.id).is_some_and(|operation| {
             fleet.build_value(data) < (1.0 - levers.break_off_loss) * operation.start_value
         });
-        // Mit leerem Tank entkommt sie nicht: Der Rückzug führte sie nur in den nächsten
-        // Hafen, und liegt dort der Gegner, wiederholte sich das Treffen. Sie kämpft weiter.
-        let stranded = fleet.min_fuel() < DRY_FUEL;
-        if (outmatched || worn) && !stranded && hand.retreat(fleet, sit.battles) {
+        if (outmatched || worn) && hand.retreat(fleet, sit.battles) {
             // Wer so weichen musste, greift nicht gleich wieder an.
             plan.no_offensive_before = sit.day + levers.caution_days;
         }

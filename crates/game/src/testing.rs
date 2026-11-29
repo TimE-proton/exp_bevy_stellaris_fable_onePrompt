@@ -470,21 +470,21 @@ pub mod conquest {
     /// Tag, an dem das Drehbuch den Krieg erklärt.
     pub const WAR_DAY: u64 = 25 * sim::clock::DAYS_PER_YEAR;
     /// Tage nach der Kriegserklärung, alle an der Welt Vesedor I außer dem letzten:
-    /// Beschuss seit einer Woche (Phase 3 vom Tag 180 an; die Garnison führt noch ihre
-    /// Grundbefehle, bei späteren Beschüssen hat die KI des Verteidigers schon das
-    /// Feuerverbot gegeben); der Tag vor der Landung auf ihr (Phase 2, gelandet wird am
-    /// Tag 654); ihr Bodenkrieg kurz vor dem Fall am Tag 671, während die Belagerung ruht
-    /// (die Flotte ist vom Tag 657 an abgezogen, die Truppe am Boden kämpft weiter, im
-    /// System läuft kein Gefecht); die Belagerung der letzten Welt des Nachbarn
-    /// (Ithanheim I, Bodenkrieg) am Tag vor ihrem Fall, mit dem der Nachbar endet.
+    /// Beschuss seit einer Woche (Phase 3 vom Tag 161 an; die Garnison führt noch ihre
+    /// Grundbefehle); der Tag vor der Landung auf ihr (Phase 2, gelandet wird am Tag 630);
+    /// ihr Bodenkrieg kurz vor dem Fall am Tag 642, während die Belagerung ruht (die
+    /// Flotte ist vom Tag 638 an abgezogen, die Truppe am Boden kämpft weiter); die
+    /// Belagerung der letzten Welt des Nachbarn (Pelareth I, Bodenkrieg) am Tag vor ihrem
+    /// Fall, mit dem der Nachbar endet.
     ///
     /// Gefunden mit einer Sonde, die die Partie Tag für Tag nachrechnete und die Karten
-    /// der Belagerungen (Welt, Belagerer, Phase, Orbitalhoheit, Flotten, Gefechte im
-    /// System) und das Ende von Gemeinschaften ausgab, über die Seeds 0 bis 38.
-    pub const BOMBARDMENT: u64 = 187;
-    pub const LANDING: u64 = 653;
-    pub const GROUND: u64 = 670;
-    pub const LAST_WORLD: u64 = 2160;
+    /// der Belagerungen (Welt, Belagerer, Phase, Orbitalhoheit, Truppen, Feuerbefehl) und
+    /// das Ende von Gemeinschaften ausgab. Neu bestimmt, seit Truppen an Bord von ihrem
+    /// Nachschub zehren und die KI ihre Wege nach Garnison und Raublust wählt.
+    pub const BOMBARDMENT: u64 = 168;
+    pub const LANDING: u64 = 629;
+    pub const GROUND: u64 = 640;
+    pub const LAST_WORLD: u64 = 2528;
     const STOPS: [u64; 4] = [BOMBARDMENT, LANDING, GROUND, LAST_WORLD];
 
     fn states() -> &'static (GameData, Vec<SimState>) {
