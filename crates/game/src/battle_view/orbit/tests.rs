@@ -411,6 +411,12 @@ fn the_fall_of_the_world_ends_the_view_with_a_result_and_a_pause() {
     assert_eq!(SPEEDS.len(), 6);
     assert!(game.window_rect(RESULT_TITLE).is_some());
     assert_eq!(view(&game), ViewState::Siege);
+    // Der Spieler hat belagert: Der Fall seiner Beute ist eine gute Nachricht.
+    assert_eq!(attacker, ME);
+    assert_eq!(
+        super::hud::result_color(true, &watched.card, Some(ME)),
+        super::hud::result_color(false, &watched.card, Some(watched.card.defender)),
+    );
     // Nach dem Ende fällt kein Schuss mehr; die Szene bleibt zum Ansehen stehen.
     let today = game.resource::<SimClock>().day();
     assert_eq!(show_rates(&watched, today), [0.0; 4]);
@@ -665,4 +671,54 @@ fn the_result_only_quotes_entries_that_name_this_world() {
         ],
         "die Entscheidung voran, nichts über die Nachbarwelt, nichts Altes"
     );
+}
+
+#[test]
+fn the_result_is_coloured_from_the_players_side() {
+    use super::hud::result_color;
+    let card = card(conquest::BOMBARDMENT);
+    let (attacker, defender) = (card.attacker, card.defender);
+    let observer = PolityId(9);
+    // Fällt die Welt, freut sich der Belagerer und trauert der Verteidiger; hält sie,
+    // umgekehrt. Wer zusieht, liest beides gleich.
+    let good = result_color(true, &card, Some(attacker));
+    let bad = result_color(true, &card, Some(defender));
+    assert_ne!(good, bad);
+    assert_eq!(result_color(false, &card, Some(defender)), good);
+    assert_eq!(result_color(false, &card, Some(attacker)), bad);
+    let neutral = result_color(true, &card, Some(observer));
+    assert_eq!(result_color(false, &card, Some(observer)), neutral);
+    assert_eq!(result_color(true, &card, None), neutral);
+    assert!(neutral != good && neutral != bad);
+}
+
+#[test]
+fn the_help_of_the_orbit_view_explains_it_and_fits_a_small_window() {
+    use crate::ui::panels::{ORBIT_KEYS, SIEGE_PHASES};
+    let mut game = at_the_siege_window(conquest::BOMBARDMENT, "orbit_hilfe");
+    game.click_on(WATCH);
+    game.frames(4);
+    assert_eq!(view(&game), ViewState::Siege);
+    for size in [Vec2::new(1280.0, 720.0), Vec2::new(1600.0, 900.0)] {
+        game.resize(size);
+        game.frames(3);
+        game.key(KeyCode::F1);
+        game.frames(4);
+        let rect = game.window_rect("Hilfe").expect("Hilfe");
+        assert!(
+            rect.left() >= 0.0
+                && rect.top() >= 0.0
+                && rect.right() <= size.x
+                && rect.bottom() <= size.y,
+            "die Hilfe {rect:?} ragt bei {size} über den Rand"
+        );
+        // Sie nennt die Tasten der Orbitansicht und die Phasen, nicht die der Schlacht.
+        assert!(game.text(ORBIT_KEYS[6].1).is_some());
+        assert!(game.text(SIEGE_PHASES[0].0).is_some());
+        assert!(game.text(SIEGE_PHASES[4].0).is_some());
+        assert!(game.text("Ziffernblock 7 / 1 / 3").is_none());
+        game.key(KeyCode::F1);
+        game.frames(10);
+        assert!(game.window_rect("Hilfe").is_none());
+    }
 }

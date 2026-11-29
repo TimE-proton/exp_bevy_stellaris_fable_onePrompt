@@ -12,6 +12,8 @@ pub(crate) mod format;
 pub(crate) mod panels;
 pub(crate) mod saves;
 pub(crate) mod siege;
+#[cfg(test)]
+mod sizes;
 pub(crate) mod tech;
 #[cfg(test)]
 pub(crate) mod testing;
