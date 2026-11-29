@@ -219,7 +219,7 @@ Tagen.
 Die Tabelle gilt für die Karte der Partie. Die Schlachtansicht hat eine eigene Steuerung,
 siehe unten.
 
-Spielstände aus einer älteren Fassung des Spiels (Speicherformat unter 6) lassen sich nicht
+Spielstände aus einer älteren Fassung des Spiels (Speicherformat unter 7) lassen sich nicht
 mehr laden. Das Spiel sagt es beim Laden und lässt die laufende Partie, wie sie ist.
 
 Befehle gelten mit dem nächsten Takt der Simulation. Steht die Zeit, sind sie vorgemerkt,
@@ -280,7 +280,7 @@ der Beziehung und der Spannung; rechts die gewählte:
 | Krieg | Ohne Krieg: Kriegsziel wählen (begrenzt oder Unterwerfung) und „Krieg erklären“; besteht Nichtangriff, Verteidigung oder Union, sagt der Knopf „(Vertragsbruch)“ und der Schwebetext, was folgt. Im Krieg: Beginn, Angreifer, Ziel, Bilanz von −100 bis 100, genommene Bevölkerung, verlorener Flottenwert, Kriegsmüdigkeit, die Monate bis zum Diktat und was der Vorsprung zu fordern erlaubt. Darunter das **Friedensangebot**: ohne Bedingungen, „wir geben nach“ oder „… gibt nach“, mit Jahren Tribut, Vasallentum und abzutretenden Welten (mit ihrem Anteil an der Bevölkerung); „Frieden anbieten“ schickt es als Vorschlag |
 | Offene Vorschläge | zwischen beiden, mit Annehmen, Ablehnen oder Zurückziehen |
 | Verträge | die sechs Stufen mit ihrem Stand: besteht seit, gekündigt zum, möglich oder der Grund, warum nicht; „Vorschlagen“ und „Kündigen“ |
-| Handel und Grenzen | Embargo beider Seiten mit „Embargo verhängen/aufheben“, Durchfahrt beider Seiten mit „Durchfahrt gewähren/entziehen“, laufender Tribut |
+| Handel und Grenzen | Embargo beider Seiten mit „Embargo verhängen/aufheben“, Durchfahrt beider Seiten mit „Durchfahrt gewähren/entziehen“ (gesperrt, solange die Grenzen offen sind, wie in der Grundeinstellung), laufender Tribut |
 | Nähe und Verflechtung | kulturelle Nähe, Beteiligungen in beide Richtungen, Handelsabhängigkeit, Verflechtung gegen die Schwelle der Vereinigung und, unter einer Union, wie lange ihre Bedingungen gehalten haben |
 | Schutz und Vereinigung | „Um Schutz bitten“, „Schutz anbieten“, „Vereinigung unter unserer/ihrer Führung“; bei einem eigenen Schützling „In die Eigenständigkeit entlassen“. Was die eigene Gemeinschaft unterstellt oder aufgehen lässt (um Schutz bitten, Vereinigung unter ihrer Führung, ebenso das Annehmen solcher Vorschläge), ist rot, sagt, dass der Spieler danach nur noch zusieht, und gilt erst nach „Ja, wirklich“ |
 

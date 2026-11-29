@@ -193,7 +193,9 @@ pub fn new_game(world: &mut World, config: SimConfig) {
 /// und der letzte Stand beendeter Gefechte gehören zum Spielstand.
 /// Format 6: Belagerungen, Verteidigung der Welten, Truppen an Bord, das Ende von
 /// Gemeinschaften und die Feldzüge der KI gehören zum Spielstand.
-pub const SAVE_FORMAT: u32 = 6;
+/// Format 7: Diplomatie (Beziehungen, Verträge, Vorschläge, Kriegsziele), die verborgenen
+/// Haltungen und Pläne der KI und der Ausgang der Partie gehören zum Spielstand.
+pub const SAVE_FORMAT: u32 = 7;
 
 /// Spielstand auf der Platte (RON).
 #[derive(Clone, Debug, Serialize, Deserialize)]

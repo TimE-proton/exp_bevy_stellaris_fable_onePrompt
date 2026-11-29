@@ -1538,7 +1538,9 @@ fn borders(ui: &mut egui::Ui, sim: &SimRefs, view: &RelationView, actions: &mut 
         ui.label(format!("{ours}, {theirs}"));
         let open = !view.transit_by_us;
         let allowed = pair_ok.clone().and_then(|()| {
-            if open && view.war.is_some() {
+            if !sim.data.diplomacy.levers.closed_borders {
+                Err("Die Grenzen sind in dieser Partie offen: Durchfahrt wirkt noch nicht.".into())
+            } else if open && view.war.is_some() {
                 Err("Einem Kriegsgegner wird keine Durchfahrt gewährt.".into())
             } else if queued(sim, me, |command| {
                 matches!(command, SimCommand::SetTransit { target, .. } if *target == view.other)
