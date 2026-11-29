@@ -842,10 +842,8 @@
         // So viele Tage Nachschub nehmen Truppen beim Einschiffen höchstens mit.
         supply_days_cap: 120,
         // Truppen an Bord zehren täglich von ihrem Nachschub (army_idle_supply je Verband);
-        // in einem Hafen füllt der Staat ihn auf so viele Tage auf, genug bis zum nächsten.
-        // Gemessen: Mit 120 Tagen zahlten geschrumpfte Gemeinschaften, deren Truppen lange
-        // an Bord warteten, mehr für die Verteidigung, als sie in einem Jahr einnahmen.
-        aboard_supply_days: 30,
+        // in einem Hafen füllt der Staat ihn auf so viele Tage auf.
+        aboard_supply_days: 120,
         // Aktive Geschütze fangen je Stufe diesen Anteil einer Landungswelle ab.
         landing_loss: 0.04,
         landing_loss_cap: 0.4,

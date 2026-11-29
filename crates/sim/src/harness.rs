@@ -1332,7 +1332,8 @@ impl WarScript {
                         });
                         continue;
                     }
-                    // Einschiffen, was da ist und an Bord passt; mit vollen Tanks los.
+                    // Einschiffen, was da ist und an Bord passt, mit so viel Nachschub, wie
+                    // Truppen mitnehmen dürfen: An Bord zehren sie davon. Mit vollen Tanks los.
                     let strength = (berths(fleet) - aboard).min(home_left).floor();
                     if strength >= 1.0 {
                         home_left -= strength;
@@ -1340,7 +1341,7 @@ impl WarScript {
                             fleet: fleet.id,
                             planet: home,
                             strength,
-                            supply_days: 60,
+                            supply_days: balance.supply_days_cap,
                         });
                     }
                     if world_of.system == home_system {

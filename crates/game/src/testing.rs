@@ -470,21 +470,22 @@ pub mod conquest {
     /// Tag, an dem das Drehbuch den Krieg erklärt.
     pub const WAR_DAY: u64 = 25 * sim::clock::DAYS_PER_YEAR;
     /// Tage nach der Kriegserklärung, alle an der Welt Vesedor I außer dem letzten:
-    /// Beschuss seit einer Woche (Phase 3 vom Tag 161 an; die Garnison führt noch ihre
-    /// Grundbefehle); der Tag vor der Landung auf ihr (Phase 2, gelandet wird am Tag 630);
-    /// ihr Bodenkrieg kurz vor dem Fall am Tag 642, während die Belagerung ruht (die
-    /// Flotte ist vom Tag 638 an abgezogen, die Truppe am Boden kämpft weiter); die
-    /// Belagerung der letzten Welt des Nachbarn (Pelareth I, Bodenkrieg) am Tag vor ihrem
+    /// Beschuss seit einer Woche (Phase 3 vom Tag 174 an; die Garnison führt noch ihre
+    /// Grundbefehle); der Tag vor der Landung auf ihr (Phase 2, gelandet wird am Tag 650);
+    /// ihr Bodenkrieg kurz vor dem Fall am Tag 666, während die Belagerung ruht (die
+    /// Flotte ist vom Tag 651 an abgezogen, die Truppe am Boden kämpft weiter); die
+    /// Belagerung der letzten Welt des Nachbarn (Ithanheim I, Bodenkrieg) am Tag vor ihrem
     /// Fall, mit dem der Nachbar endet.
     ///
     /// Gefunden mit einer Sonde, die die Partie Tag für Tag nachrechnete und die Karten
     /// der Belagerungen (Welt, Belagerer, Phase, Orbitalhoheit, Truppen, Feuerbefehl) und
     /// das Ende von Gemeinschaften ausgab. Neu bestimmt, seit Truppen an Bord von ihrem
-    /// Nachschub zehren und die KI ihre Wege nach Garnison und Raublust wählt.
-    pub const BOMBARDMENT: u64 = 168;
-    pub const LANDING: u64 = 629;
-    pub const GROUND: u64 = 640;
-    pub const LAST_WORLD: u64 = 2528;
+    /// Nachschub zehren (das Drehbuch schifft sie seither mit dem größten Nachschub ein)
+    /// und die KI ihre Wege nach Garnison und Raublust wählt.
+    pub const BOMBARDMENT: u64 = 181;
+    pub const LANDING: u64 = 649;
+    pub const GROUND: u64 = 660;
+    pub const LAST_WORLD: u64 = 2105;
     const STOPS: [u64; 4] = [BOMBARDMENT, LANDING, GROUND, LAST_WORLD];
 
     fn states() -> &'static (GameData, Vec<SimState>) {
