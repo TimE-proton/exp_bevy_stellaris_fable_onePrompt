@@ -35,7 +35,7 @@ use bevy_egui::input::egui_wants_any_keyboard_input;
 use bevy_egui::{EguiContexts, EguiPrimaryContextPass};
 use sim::chronicle::Chronicle;
 use sim::clock::SimClock;
-use sim::command::{CommandQueue, CommandSource};
+use sim::command::{CommandQueue, CommandSource, SimCommand};
 use sim::diplomacy::Diplomacy;
 use sim::economy::Economy;
 use sim::endgame::{Endgame, PlayerFate};
@@ -327,6 +327,15 @@ fn draw_ui(
         history: &history,
         pending: queue.as_deref().map_or(&[], |queue| &queue.pending),
     });
+    if let Some(refs) = &refs
+        && app_state.get() == &AppState::InGame
+        && let Some(text) = ui_state.diplomacy.alerts.check(refs)
+    {
+        // Ein Vorschlag an uns verfällt, ein Krieg gegen uns beginnt: Das soll auch bei
+        // hoher Geschwindigkeit nicht ungesehen vergehen.
+        speed.paused = true;
+        notice.info(text);
+    }
     ui_state.siege.in_orbit = false;
     match (app_state.get(), &refs) {
         (AppState::InGame, _) if practice.battle_view.0 => {
@@ -447,6 +456,18 @@ fn draw_ui(
                         // es sonst aus, als hätte der Klick nichts bewirkt.
                         notice.info(COMMAND_WAITS);
                     }
+                }
+            }
+            UiAction::RetractAnswer(id) => {
+                if let (Some(queue), Some(player)) = (
+                    queue.as_mut(),
+                    sim.as_ref().and_then(|sim| sim.config.player),
+                ) {
+                    queue.pending.retain(|queued| {
+                        !(queued.polity == player
+                            && matches!(queued.command,
+                                SimCommand::AnswerProposal { proposal, .. } if proposal == id))
+                    });
                 }
             }
             UiAction::ShowSiege(planet) => ui_state.siege.show(planet),

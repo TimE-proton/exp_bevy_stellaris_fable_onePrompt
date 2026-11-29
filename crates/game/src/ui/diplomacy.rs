@@ -36,6 +36,16 @@ pub const OFFER_PROTECTION: &str = "Schutz anbieten";
 pub const MERGE_WE_LEAD: &str = "Vereinigung unter unserer Führung";
 pub const MERGE_THEY_LEAD: &str = "Vereinigung unter ihrer Führung";
 pub const RELEASE: &str = "In die Eigenständigkeit entlassen";
+pub const UNDO: &str = "Rückgängig";
+pub const CONFIRM_YES: &str = "Ja, wirklich";
+pub const CONFIRM_NO: &str = "Abbrechen";
+/// Was an der Stelle der Knöpfe steht, wenn die Antwort vorgemerkt ist.
+pub const QUEUED_ACCEPT: &str = "Vorgemerkt: annehmen";
+pub const QUEUED_DECLINE: &str = "Vorgemerkt: ablehnen";
+/// Warnung bei allem, was die eigene Gemeinschaft einer anderen unterstellt oder in ihr
+/// aufgehen lässt: Danach gibt der Spieler keine Befehle mehr.
+pub const LOSES_CONTROL: &str = "Danach führen Sie die eigene Gemeinschaft nicht mehr: Die \
+     Partie läuft für Sie als Beobachterpartie weiter, Befehle sind gesperrt.";
 
 pub const WAR_COLOR: Color32 = Color32::from_rgb(235, 110, 95);
 pub const TRUCE_COLOR: Color32 = Color32::from_rgb(240, 190, 80);
@@ -46,6 +56,10 @@ const TEXT: Color32 = Color32::from_rgb(225, 230, 240);
 pub const LIST_WIDTH: f32 = 178.0;
 /// Breite der Einzelheiten rechts.
 pub const DETAIL_WIDTH: f32 = 560.0;
+/// Breite der Spalte, in der die Vertragsleiter den Grund einer Sperre nennt.
+const REASON_WIDTH: f32 = 290.0;
+/// Höhe des Eingangs: fest, damit neue Einträge die Knöpfe darunter nicht verschieben.
+const MAILBOX_HEIGHT: f32 = 92.0;
 
 /// Wer im Friedensangebot nachgibt.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -57,6 +71,15 @@ pub enum Yielder {
     Us,
     /// Die andere gibt nach: Das Angebot ist eine Forderung.
     Them,
+}
+
+/// Ein Schritt, der die eigene Führung beendet und deshalb erst nach einer Rückfrage gilt.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Confirm {
+    /// Einen Vorschlag an diese Gemeinschaft machen.
+    Propose(PolityId, Deal),
+    /// Diesen Vorschlag an uns annehmen.
+    Accept(u32),
 }
 
 /// Was der Spieler im Fenster gerade zusammenstellt (kein Spielzustand).
@@ -76,6 +99,90 @@ pub struct DiplomacyUi {
     pub cede: Vec<PlanetId>,
     pub tribute_years: u8,
     pub subjugate: bool,
+    /// Rückfrage, die gerade offen ist.
+    pub confirm: Option<Confirm>,
+    /// Was beim letzten Blick an uns gerichtet war; Neues hält die Zeit an.
+    pub alerts: Alerts,
+}
+
+/// Was die Zeit anhalten lässt, damit es nicht ungesehen vergeht: ein neuer Vorschlag an
+/// uns, ein Krieg, den uns jemand erklärt, und eine Vereinigung, die möglich wird.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Alerts {
+    /// Der erste Blick einer Partie zählt nur, was schon besteht.
+    seen: bool,
+    proposals: Vec<u32>,
+    attackers: Vec<PolityId>,
+    merges: Vec<PolityId>,
+}
+
+impl Alerts {
+    /// Vergleicht mit dem letzten Blick. Gibt die Meldung zurück, wenn etwas Neues an uns
+    /// gerichtet ist; Beobachter und eine entschiedene Partie halten nichts an.
+    pub fn check(&mut self, sim: &SimRefs) -> Option<String> {
+        let Some(me) = sim.config.player.filter(|_| !sim.endgame.ended()) else {
+            *self = Self::default();
+            return None;
+        };
+        let diplomacy = sim.diplomacy;
+        let proposals: Vec<u32> = diplomacy
+            .proposals
+            .iter()
+            .filter(|proposal| proposal.to == me)
+            .map(|proposal| proposal.id)
+            .collect();
+        let others: Vec<PolityId> = sim
+            .polities
+            .alive()
+            .map(|polity| polity.id)
+            .filter(|id| *id != me)
+            .collect();
+        let attackers: Vec<PolityId> = others
+            .iter()
+            .copied()
+            .filter(|other| {
+                diplomacy
+                    .war_between(me, *other)
+                    .is_some_and(|war| war.attacker != me && war.attacker != diplomacy.head(me))
+            })
+            .collect();
+        let hold = sim.data.diplomacy.levers.merge_hold_months;
+        let merges: Vec<PolityId> = others
+            .iter()
+            .copied()
+            .filter(|other| {
+                diplomacy.relation(me, *other).is_some_and(|relation| {
+                    relation.has(TreatyKind::Union) && relation.merge_months >= hold
+                })
+            })
+            .collect();
+        let name = |id: PolityId| sim.polities.get(id).name.clone();
+        let mut news = Vec::new();
+        if self.seen {
+            for proposal in diplomacy.proposals.iter().filter(|proposal| {
+                proposal.to == me && !self.proposals.contains(&proposal.id)
+            }) {
+                news.push(format!(
+                    "{} schlägt vor: {}.",
+                    name(proposal.from),
+                    proposal.deal.label(sim.polities)
+                ));
+            }
+            for attacker in attackers.iter().filter(|id| !self.attackers.contains(id)) {
+                news.push(format!("{} erklärt uns den Krieg.", name(*attacker)));
+            }
+            for other in merges.iter().filter(|id| !self.merges.contains(id)) {
+                news.push(format!("Die Vereinigung mit {} ist jetzt möglich.", name(*other)));
+            }
+        }
+        *self = Self {
+            seen: true,
+            proposals,
+            attackers,
+            merges,
+        };
+        (!news.is_empty()).then(|| format!("{} Die Zeit steht (Leertaste).", news.join(" ")))
+    }
 }
 
 impl DiplomacyUi {
@@ -270,6 +377,30 @@ fn queued(sim: &SimRefs, me: PolityId, wanted: impl Fn(&SimCommand) -> bool) -> 
 
 const QUEUED: &str = "Vorgemerkt: gilt, sobald die Zeit weiterläuft.";
 
+/// Grund einer Sperre, umbrochen in fester Breite: Ein langer Grund soll das Fenster, das
+/// so groß ist wie sein Inhalt, nicht verbreitern.
+fn reason_label(ui: &mut egui::Ui, reason: &str, width: f32) -> egui::Response {
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, 0.0),
+        egui::Layout::top_down(egui::Align::Min),
+        |ui| {
+            ui.set_max_width(width);
+            ui.add(egui::Label::new(detail(reason).color(MUTED)).wrap())
+        },
+    )
+    .inner
+}
+
+/// Macht dieser Handel die eigene Gemeinschaft zum Schützling oder lässt sie in der anderen
+/// aufgehen? Dann führt der Spieler sie danach nicht mehr.
+pub fn ends_player_control(deal: &Deal, me: PolityId) -> bool {
+    match deal {
+        Deal::Protectorate { ward } => *ward == me,
+        Deal::Merge { lead } => *lead != me,
+        _ => false,
+    }
+}
+
 /// Würde der Kern diesen Vorschlag annehmen? Prüft die Voraussetzungen, einen schon
 /// offenen Vorschlag gleicher Art, die Ruhezeit nach einer Ablehnung und was schon
 /// vorgemerkt ist.
@@ -394,7 +525,17 @@ pub fn diplomacy_window(
                 state.reset_peace(Some(other));
             }
             let ground = ground(sim);
-            mailbox(ui, sim, &ground, me, actions);
+            // Fest hoch: Ein neuer oder erledigter Vorschlag verschiebt nicht die Knöpfe
+            // darunter; was nicht hineinpasst, rollt.
+            egui::ScrollArea::vertical()
+                .id_salt("diplomatie_eingang")
+                .max_height(MAILBOX_HEIGHT)
+                .min_scrolled_height(MAILBOX_HEIGHT)
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.set_width(LIST_WIDTH + DETAIL_WIDTH - 4.0);
+                    mailbox(ui, sim, &ground, me, &mut state.confirm, actions);
+                });
             if let Some(note) = founding_note(sim) {
                 ui.label(detail(note).color(MUTED));
             }
@@ -482,6 +623,7 @@ fn mailbox(
     sim: &SimRefs,
     ground: &Ground,
     me: PolityId,
+    confirm: &mut Option<Confirm>,
     actions: &mut Vec<UiAction>,
 ) {
     let (open, done) = inbox(ground, me);
@@ -505,7 +647,7 @@ fn mailbox(
                 ))
                 .color(MUTED),
             );
-            proposal_answers(ui, sim, me, view, actions);
+            proposal_answers(ui, sim, me, view, confirm, actions);
         });
     }
     let outgoing: Vec<&ProposalView> = open.iter().filter(|view| !view.incoming).collect();
@@ -542,17 +684,26 @@ fn mailbox(
             format!("an {name}")
         };
         let reason = match status {
+            // Unsere eigene Ablehnung: Einen Grund haben wir nicht genannt. Der Kern liest
+            // ihn wie bei jeder Gemeinschaft aus dem öffentlichen Bild; so sehen es die
+            // anderen.
+            ProposalStatus::Declined(Some(reason)) if view.incoming => {
+                format!(" (so lesen es die anderen: {})", reason.label())
+            }
             ProposalStatus::Declined(Some(reason)) => format!(" (Grund: {})", reason.label()),
             _ => String::new(),
         };
-        ui.label(
-            detail(format!(
-                "{} · {} {direction}: {}{reason}",
-                date(*when),
-                view.label,
-                status.label()
-            ))
-            .color(MUTED),
+        ui.add(
+            egui::Label::new(
+                detail(format!(
+                    "{} · {} {direction}: {}{reason}",
+                    date(*when),
+                    view.label,
+                    status.label()
+                ))
+                .color(MUTED),
+            )
+            .wrap(),
         );
     }
 }
@@ -562,42 +713,108 @@ fn proposal_answers(
     sim: &SimRefs,
     me: PolityId,
     view: &ProposalView,
+    confirm: &mut Option<Confirm>,
     actions: &mut Vec<UiAction>,
 ) {
-    let answered = queued(
-        sim,
-        me,
-        |command| matches!(command, SimCommand::AnswerProposal { proposal, .. } if *proposal == view.id),
-    );
-    let allowed = if answered {
-        Err(QUEUED.to_string())
+    let answer = sim.pending.iter().find_map(|queued| match &queued.command {
+        SimCommand::AnswerProposal { proposal, accept }
+            if queued.polity == me && *proposal == view.id =>
+        {
+            Some(*accept)
+        }
+        _ => None,
+    });
+    if let Some(accept) = answer {
+        // Welche Antwort vorgemerkt ist, soll man sehen und bis zum nächsten Takt
+        // zurücknehmen können.
+        let (text, color) = if accept {
+            (QUEUED_ACCEPT, TREATY_COLOR)
+        } else {
+            (QUEUED_DECLINE, WAR_COLOR)
+        };
+        ui.label(RichText::new(text).color(color).strong())
+            .on_hover_text(QUEUED);
+        if action_button(
+            ui,
+            UNDO,
+            &format!("{UNDO}: Nr. {}", view.id),
+            &Ok(()),
+            "Nimmt die vorgemerkte Antwort zurück; der Vorschlag bleibt offen.",
+        ) {
+            actions.push(UiAction::RetractAnswer(view.id));
+        }
+        return;
+    }
+    let ends_control = ends_player_control(&view.deal, me);
+    if ends_control && *confirm == Some(Confirm::Accept(view.id)) {
+        ui.label(RichText::new("Wirklich annehmen?").color(WAR_COLOR).strong());
+        if action_button(
+            ui,
+            RichText::new(CONFIRM_YES).color(WAR_COLOR),
+            &format!("{CONFIRM_YES}: Nr. {}", view.id),
+            &Ok(()),
+            LOSES_CONTROL,
+        ) {
+            *confirm = None;
+            actions.push(UiAction::Command(SimCommand::AnswerProposal {
+                proposal: view.id,
+                accept: true,
+            }));
+        }
+        if action_button(
+            ui,
+            CONFIRM_NO,
+            &format!("{CONFIRM_NO}: Nr. {}", view.id),
+            &Ok(()),
+            "",
+        ) {
+            *confirm = None;
+        }
+        ui.label(detail(LOSES_CONTROL).color(WAR_COLOR));
+        return;
+    }
+    let accept_text = if ends_control {
+        RichText::new(format!("{ACCEPT} (Ende der eigenen Führung)")).color(WAR_COLOR)
     } else {
-        Ok(())
+        RichText::new(ACCEPT).color(TREATY_COLOR)
+    };
+    let accept_hover = if ends_control {
+        format!("{LOSES_CONTROL}\n\nVor dem Annehmen fragt das Fenster noch einmal nach.")
+    } else {
+        "Der Vorschlag gilt mit dem nächsten Takt. Passen seine Voraussetzungen dann nicht \
+         mehr, ist er hinfällig."
+            .to_string()
     };
     if action_button(
         ui,
-        RichText::new(ACCEPT).color(TREATY_COLOR),
+        accept_text,
         &format!("{ACCEPT}: Nr. {}", view.id),
-        &allowed,
-        "Der Vorschlag gilt mit dem nächsten Takt. Passen seine Voraussetzungen dann nicht \
-         mehr, ist er hinfällig.",
+        &Ok(()),
+        &accept_hover,
     ) {
-        actions.push(UiAction::Command(SimCommand::AnswerProposal {
-            proposal: view.id,
-            accept: true,
-        }));
+        if ends_control {
+            *confirm = Some(Confirm::Accept(view.id));
+        } else {
+            actions.push(UiAction::Command(SimCommand::AnswerProposal {
+                proposal: view.id,
+                accept: true,
+            }));
+        }
     }
     if action_button(
         ui,
         DECLINE,
         &format!("{DECLINE}: Nr. {}", view.id),
-        &allowed,
+        &Ok(()),
         "Danach ruht derselbe Vorschlag eine Weile.",
     ) {
         actions.push(UiAction::Command(SimCommand::AnswerProposal {
             proposal: view.id,
             accept: false,
         }));
+    }
+    if ends_control {
+        ui.label(detail(LOSES_CONTROL).color(WAR_COLOR));
     }
 }
 
@@ -696,11 +913,11 @@ fn detail_view(
         Some(_) => war_section(ui, sim, view, state, actions),
         None => declare_section(ui, sim, view, state, actions),
     }
-    proposals_with(ui, sim, view, actions);
+    proposals_with(ui, sim, view, &mut state.confirm, actions);
     ladder(ui, sim, view, actions);
     borders(ui, sim, view, actions);
     ties(ui, view);
-    protection(ui, sim, view, actions);
+    protection(ui, sim, view, &mut state.confirm, actions);
 }
 
 /// Wer wem untersteht.
@@ -1044,7 +1261,8 @@ fn peace_offer(
             }));
         }
         if let Err(reason) = &allowed {
-            ui.label(detail(reason).color(MUTED));
+            let width = ui.available_width().max(120.0);
+            reason_label(ui, reason, width);
         }
     });
 }
@@ -1054,6 +1272,7 @@ fn proposals_with(
     ui: &mut egui::Ui,
     sim: &SimRefs,
     view: &RelationView,
+    confirm: &mut Option<Confirm>,
     actions: &mut Vec<UiAction>,
 ) {
     if view.proposals.is_empty() {
@@ -1078,7 +1297,7 @@ fn proposals_with(
                 .color(MUTED),
             );
             if proposal.incoming {
-                proposal_answers(ui, sim, view.viewer, proposal, actions);
+                proposal_answers(ui, sim, view.viewer, proposal, confirm, actions);
             } else {
                 withdraw_button(ui, sim, view.viewer, proposal, actions);
             }
@@ -1155,7 +1374,7 @@ fn ladder(ui: &mut egui::Ui, sim: &SimRefs, view: &RelationView, actions: &mut V
                             Err(reason) if last_reason.as_ref() == Some(reason) => ui
                                 .label(detail("ebenso").color(MUTED))
                                 .on_hover_text(reason.as_str()),
-                            Err(reason) => ui.label(detail(reason).color(MUTED)),
+                            Err(reason) => reason_label(ui, reason, REASON_WIDTH),
                         };
                         last_reason = allowed.clone().err();
                         if action_button(
@@ -1378,7 +1597,13 @@ fn ties(ui: &mut egui::Ui, view: &RelationView) {
 }
 
 /// Schutz, Vereinigung und das Entlassen eines Schützlings.
-fn protection(ui: &mut egui::Ui, sim: &SimRefs, view: &RelationView, actions: &mut Vec<UiAction>) {
+fn protection(
+    ui: &mut egui::Ui,
+    sim: &SimRefs,
+    view: &RelationView,
+    confirm: &mut Option<Confirm>,
+    actions: &mut Vec<UiAction>,
+) {
     heading(ui, "Schutz und Vereinigung");
     let (me, other) = (view.viewer, view.other);
     if view.other_is_our_ward {
@@ -1426,14 +1651,60 @@ fn protection(ui: &mut egui::Ui, sim: &SimRefs, view: &RelationView, actions: &m
              Vereinigung.",
         ),
     ];
+    let mut armed = None;
     ui.horizontal_wrapped(|ui| {
         for (label, deal, hover) in deals {
             let allowed = may_propose(sim, me, other, &deal);
-            if action_button(ui, label, label, &allowed, hover) {
-                actions.push(UiAction::Command(SimCommand::Propose { to: other, deal }));
+            let ends_control = ends_player_control(&deal, me);
+            let (text, hover) = if ends_control {
+                (
+                    RichText::new(label).color(WAR_COLOR),
+                    format!("{hover}\n\n{LOSES_CONTROL}"),
+                )
+            } else {
+                (RichText::new(label), hover.to_string())
+            };
+            if action_button(ui, text, label, &allowed, &hover) {
+                if ends_control {
+                    *confirm = Some(Confirm::Propose(other, deal.clone()));
+                } else {
+                    actions.push(UiAction::Command(SimCommand::Propose {
+                        to: other,
+                        deal: deal.clone(),
+                    }));
+                }
+            }
+            if *confirm == Some(Confirm::Propose(other, deal.clone())) {
+                armed = Some((label, deal));
             }
         }
     });
+    if let Some((label, deal)) = armed {
+        // Rückfrage: Ein Klick allein soll die eigene Führung nicht beenden.
+        ui.add(
+            egui::Label::new(
+                RichText::new(format!("„{label}“ wirklich vorschlagen? {LOSES_CONTROL}"))
+                    .color(WAR_COLOR),
+            )
+            .wrap(),
+        );
+        ui.horizontal(|ui| {
+            let allowed = may_propose(sim, me, other, &deal);
+            if action_button(
+                ui,
+                RichText::new(CONFIRM_YES).color(WAR_COLOR),
+                &format!("{CONFIRM_YES}: {label}"),
+                &allowed,
+                LOSES_CONTROL,
+            ) {
+                *confirm = None;
+                actions.push(UiAction::Command(SimCommand::Propose { to: other, deal }));
+            }
+            if action_button(ui, CONFIRM_NO, &format!("{CONFIRM_NO}: {label}"), &Ok(()), "") {
+                *confirm = None;
+            }
+        });
+    }
 }
 
 #[cfg(test)]

@@ -98,6 +98,8 @@ pub struct Gauge {
     pub sovereigns: Vec<PolityId>,
     /// Der bevölkerungsreichste souveräne Verbund (sonst der größte freie).
     pub leader: Option<BlocCensus>,
+    /// Bevölkerung (Mio.) des Zweitgrößten derselben Auswahl; 0, wenn es keinen gibt.
+    pub runner_up: f64,
     /// Bevölkerung aller (Mio.) und Höchststand der Partie.
     pub population: f64,
     pub peak: f64,
@@ -124,21 +126,28 @@ impl Gauge {
         let levers = &sim.data.balance.endgame;
         let census = endgame::census(sim.galaxy, sim.polities, sim.diplomacy, sim.endgame);
         let sovereigns = endgame::sovereign_heads(&census, levers);
-        let biggest = |only_sovereign: bool| {
-            census
+        let ranked = |only_sovereign: bool| {
+            let mut blocs: Vec<BlocCensus> = census
                 .blocs
                 .iter()
                 .filter(|bloc| !only_sovereign || sovereigns.contains(&bloc.head))
-                // Bei gleicher Bevölkerung die kleinere Nummer, wie überall im Kern.
-                .max_by(|a, b| {
-                    a.population
-                        .total_cmp(&b.population)
-                        .then(b.head.cmp(&a.head))
-                })
                 .copied()
+                .collect();
+            // Bei gleicher Bevölkerung die kleinere Nummer, wie überall im Kern.
+            blocs.sort_by(|a, b| {
+                b.population
+                    .total_cmp(&a.population)
+                    .then(a.head.cmp(&b.head))
+            });
+            blocs
         };
+        let mut blocs = ranked(true);
+        if blocs.is_empty() {
+            blocs = ranked(false);
+        }
         Self {
-            leader: biggest(true).or_else(|| biggest(false)),
+            leader: blocs.first().copied(),
+            runner_up: blocs.get(1).map_or(0.0, |bloc| bloc.population),
             sovereigns,
             population: census.population,
             peak: census.peak.max(census.population),
@@ -169,14 +178,24 @@ impl Gauge {
         }
     }
 
-    /// Wohin der führende Verbund weist, bliebe er allein.
+    /// Führt der größte Verbund deutlich, mit mindestens einem Fünftel mehr Menschen als
+    /// der zweitgrößte? Bei Gleichstand führt niemand.
+    pub fn clear_lead(&self) -> bool {
+        self.leader
+            .is_some_and(|leader| leader.population > 1.2 * self.runner_up)
+    }
+
+    /// Wohin der führende Verbund weist, bliebe er allein. Offen (`None`), solange keiner
+    /// deutlich führt oder ihm noch niemand beigetreten ist und nichts genommen wurde.
     pub fn tendency(&self) -> Option<Ending> {
-        self.leader.map(|leader| {
-            if leader.joined > leader.forced {
-                Ending::Metamorphosis
-            } else {
-                Ending::Extinction
-            }
+        let leader = self.leader.filter(|_| self.clear_lead())?;
+        if leader.joined + leader.forced <= 0.0 {
+            return None;
+        }
+        Some(if leader.joined > leader.forced {
+            Ending::Metamorphosis
+        } else {
+            Ending::Extinction
         })
     }
 
@@ -197,13 +216,21 @@ pub fn sovereigns_label(count: usize) -> String {
 
 /// Ein Balken aus zwei Teilen: beigetreten links, genommen rechts, im Verhältnis der beiden.
 /// Ohne beide bleibt er leer.
-fn path_bar(ui: &mut egui::Ui, width: f32, height: f32, joined: f64, forced: f64) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
+/// Der Strich in der Mitte markiert den Gleichstand.
+fn path_bar(
+    ui: &mut egui::Ui,
+    width: f32,
+    height: f32,
+    joined: f64,
+    forced: f64,
+) -> egui::Response {
+    let (rect, response) =
+        ui.allocate_exact_size(egui::vec2(width, height), egui::Sense::hover());
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 2.0, Color32::from_rgb(38, 44, 58));
     let sum = joined + forced;
     if sum <= 0.0 {
-        return;
+        return response;
     }
     let split = rect.left() + rect.width() * (joined / sum) as f32;
     let left = egui::Rect::from_min_max(rect.min, egui::pos2(split, rect.bottom()));
@@ -216,6 +243,47 @@ fn path_bar(ui: &mut egui::Ui, width: f32, height: f32, joined: f64, forced: f64
             egui::pos2(rect.center().x, rect.bottom() + 2.0),
         ],
         egui::Stroke::new(1.0, Color32::from_gray(230)),
+    );
+    response
+}
+
+/// Hinweis zum Strich in der Mitte des Balkens.
+const PATH_BAR_HINT: &str = "Grün: beigetreten, Rot: genommen. Der Strich in der Mitte ist der \
+     Gleichstand; reicht Grün über ihn hinaus, sind mehr Menschen beigetreten als genommen.";
+
+/// Ein umbrechender Satz mit ausgewogenen Zeilen: so schmal, wie es bei gleicher
+/// Zeilenzahl geht, damit kein einzelnes Wort allein auf der letzten Zeile steht.
+fn balanced_text(ui: &mut egui::Ui, text: String, size: f32, color: Color32, max_width: f32) {
+    let font = egui::FontId::proportional(size);
+    let ctx = ui.ctx().clone();
+    let rows = |width: f32| {
+        ctx.fonts_mut(|fonts| {
+            fonts
+                .layout(text.clone(), font.clone(), color, width)
+                .rows
+                .len()
+        })
+    };
+    let full = rows(max_width);
+    let (mut lo, mut hi) = (max_width * 0.4, max_width);
+    if full > 1 {
+        for _ in 0..12 {
+            let mid = 0.5 * (lo + hi);
+            if rows(mid) > full {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+    }
+    let width = (hi.ceil() + 4.0).min(max_width);
+    ui.allocate_ui_with_layout(
+        egui::vec2(width, 0.0),
+        Layout::top_down(Align::Center),
+        |ui| {
+            ui.set_max_width(width);
+            ui.add(egui::Label::new(RichText::new(text).size(size).color(color)).wrap());
+        },
     );
 }
 
@@ -289,7 +357,25 @@ pub fn bar(ui: &mut egui::Ui, sim: &SimRefs, end: &mut EndUi) {
             ));
         }
     });
-    if let Some(leader) = gauge.leader {
+    if let Some(leader) = gauge.leader.filter(|_| !gauge.clear_lead()) {
+        // Gleichauf: Niemand führt, und eine Tendenz gibt es noch nicht.
+        let share = leader.population / gauge.population.max(1e-9);
+        ui.add(
+            egui::Label::new(
+                detail(format!(
+                    "Noch führt kein Verbund deutlich (der größte hält {}) · Tendenz offen",
+                    percent(share as f32)
+                ))
+                .color(MUTED),
+            )
+            .wrap(),
+        )
+        .on_hover_text(
+            "Ein Verbund führt, sobald er ein Fünftel mehr Menschen hält als der zweitgrößte. \
+             Dann zeigt die Leiste, wie seine Menschen zu ihm kamen.",
+        );
+    }
+    if let Some(leader) = gauge.leader.filter(|_| gauge.clear_lead()) {
         let polity = sim.polities.get(leader.head);
         let share = leader.population / gauge.population.max(1e-9);
         ui.horizontal_wrapped(|ui| {
@@ -297,20 +383,28 @@ pub fn bar(ui: &mut egui::Ui, sim: &SimRefs, end: &mut EndUi) {
             ui.label(detail("Führend:").color(MUTED));
             ui.label(detail(&polity.name).color(color32(polity.color)).strong());
             ui.label(detail(format!("({})", percent(share as f32))).color(MUTED));
-            if let Some(tendency) = gauge.tendency() {
-                ui.label(
-                    detail(format!("· Tendenz {}", tendency.label()))
-                        .color(ending_color(tendency))
-                        .strong(),
-                )
-                .on_hover_text(
-                    "Bliebe dieser Verbund allein, endete die Partie so: Metamorphose, wenn \
-                     in ihm mehr Menschen beigetreten sind, als genommen wurden.",
-                );
+            match gauge.tendency() {
+                Some(tendency) => {
+                    ui.label(
+                        detail(format!("· Tendenz {}", tendency.label()))
+                            .color(ending_color(tendency))
+                            .strong(),
+                    )
+                    .on_hover_text(
+                        "Bliebe dieser Verbund allein, endete die Partie so: Metamorphose, \
+                         wenn in ihm mehr Menschen beigetreten sind, als genommen wurden.",
+                    );
+                }
+                None => {
+                    ui.label(detail("· Tendenz offen").color(MUTED)).on_hover_text(
+                        "Diesem Verbund ist noch niemand beigetreten, und genommen hat er \
+                         auch nichts.",
+                    );
+                }
             }
         });
         let width = ui.available_width().min(260.0);
-        path_bar(ui, width, 8.0, leader.joined, leader.forced);
+        path_bar(ui, width, 8.0, leader.joined, leader.forced).on_hover_text(PATH_BAR_HINT);
         ui.label(
             detail(format!(
                 "beigetreten {} · genommen {}",
@@ -353,6 +447,138 @@ pub fn bar(ui: &mut egui::Ui, sim: &SimRefs, end: &mut EndUi) {
         percent(gauge.collapse_share as f32),
         gauge.collapse_months
     ));
+    for warning in warnings(sim) {
+        ui.add(egui::Label::new(detail(&warning.text).color(EXTINCTION_COLOR)).wrap())
+            .on_hover_text(&warning.hover);
+    }
+}
+
+/// Eine Warnung der Leiste: was der eigenen Gemeinschaft bald droht.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Warning {
+    pub text: String,
+    pub hover: String,
+}
+
+/// Warnungen aus öffentlich Sichtbarem: eigene Regionen nahe am Übertritt, ein offener
+/// Vorschlag, mit dem ein ganzer Verbund beiträte, und fremde Flotten an unserer Grenze,
+/// deren Herr mit uns im Krieg liegt oder uns feindlich gesinnt ist.
+pub fn warnings(sim: &SimRefs) -> Vec<Warning> {
+    let Some(me) = sim.config.player else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    // Regionen, die einer anderen Gemeinschaft zuneigen.
+    let pull = sim.data.balance.finance.cohesion.foreign_pull;
+    let mut pulled: Vec<(String, PolityId, f64)> = sim
+        .galaxy
+        .planets_of(me)
+        .filter_map(|planet| {
+            let region = sim.finance.regions.get(planet.id.index())?;
+            let toward = region.factors.foreign_polity?;
+            let share = region.factors.foreign_share;
+            (region.stage != sim::finance::Stage::Loyal && share >= 0.8 * pull)
+                .then(|| (planet.name.clone(), toward, share))
+        })
+        .collect();
+    pulled.sort_by(|a, b| b.2.total_cmp(&a.2));
+    if let Some((name, toward, share)) = pulled.first() {
+        let more = match pulled.len() {
+            1 => String::new(),
+            n => format!(" und {} weitere", n - 1),
+        };
+        out.push(Warning {
+            text: format!(
+                "Warnung: {name}{more} neigt zu {} (Fremdbesitz {})",
+                sim.polities.get(*toward).name,
+                percent(*share as f32)
+            ),
+            hover: format!(
+                "Eine unruhige oder autonome Region, deren Betriebe zu {} und mehr einer \
+                 anderen Gemeinschaft gehören, tritt nach einigen Monaten zu ihr über.",
+                percent(pull as f32)
+            ),
+        });
+    }
+    // Ein offener Vorschlag, mit dem ein ganzer Verbund in einem anderen aufginge oder sich
+    // ihm unterstellte.
+    for proposal in sim
+        .diplomacy
+        .proposals
+        .iter()
+        .filter(|proposal| proposal.from == me || proposal.to == me)
+        .filter(|proposal| {
+            matches!(
+                proposal.deal,
+                sim::diplomacy::proposals::Deal::Merge { .. }
+                    | sim::diplomacy::proposals::Deal::Protectorate { .. }
+            )
+        })
+    {
+        let other = if proposal.from == me {
+            proposal.to
+        } else {
+            proposal.from
+        };
+        out.push(Warning {
+            text: format!(
+                "Gesamtbeitritt offen: {} ({})",
+                proposal.deal.label(sim.polities),
+                sim.polities.get(other).name
+            ),
+            hover: "Wird er angenommen, tritt ein ganzer Verbund bei: Das verschiebt die \
+                    Zahl der Souveräne und das Verhältnis von beigetreten zu genommen."
+                .into(),
+        });
+    }
+    // Aufmarsch: Flotten von Kriegsgegnern oder Feindseligen in oder neben unseren Systemen.
+    let mut border: Vec<sim::ids::SystemId> = sim
+        .galaxy
+        .planets_of(me)
+        .flat_map(|planet| {
+            std::iter::once(planet.system).chain(
+                sim.galaxy
+                    .neighbors(planet.system)
+                    .iter()
+                    .map(|neighbor| neighbor.system),
+            )
+        })
+        .collect();
+    border.sort();
+    border.dedup();
+    let hostile = |owner: PolityId| {
+        let head = sim.diplomacy.head(owner);
+        head != sim.diplomacy.head(me)
+            && (sim.diplomacy.at_war(me, owner) || sim.diplomacy.tension(me, owner) >= 60.0)
+    };
+    let mut massing: Vec<(PolityId, usize)> = Vec::new();
+    for fleet in sim
+        .fleets
+        .list
+        .iter()
+        .filter(|fleet| fleet.alive && border.binary_search(&fleet.system).is_ok())
+        .filter(|fleet| hostile(fleet.owner))
+    {
+        match massing.iter_mut().find(|(owner, _)| *owner == fleet.owner) {
+            Some((_, count)) => *count += 1,
+            None => massing.push((fleet.owner, 1)),
+        }
+    }
+    massing.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
+    if let Some((owner, count)) = massing.first() {
+        out.push(Warning {
+            text: format!(
+                "Aufmarsch an unserer Grenze: {} {} von {}",
+                count,
+                if *count == 1 { "Flotte" } else { "Flotten" },
+                sim.polities.get(*owner).name
+            ),
+            hover: "Flotten einer Gemeinschaft, die mit uns im Krieg liegt oder deren \
+                    Spannung zu uns hoch ist, stehen in unseren Systemen oder gleich daneben."
+                .into(),
+        });
+    }
+    out
 }
 
 /// Satz über die Überlebende, wie Leiste und Endbild ihn nennen.
@@ -514,6 +740,10 @@ pub fn end_screen(
                     .max_rect(content)
                     .layout(Layout::top_down(Align::Center)),
                 |ui| {
+                    // Eine dunkle Tafel hinter dem Text, damit Ringe und Asche des
+                    // Hintergrunds nicht durch die Zeilen laufen. Ihre Größe steht erst
+                    // fest, wenn der Text gesetzt ist.
+                    let plate = ui.painter().add(egui::Shape::Noop);
                     let compact = rect.height() < 800.0;
                     ui.add_space(if compact { 24.0 } else { 70.0 });
                     ui.label(
@@ -568,14 +798,28 @@ pub fn end_screen(
                                     );
                                 });
                             });
-                            path_bar(ui, bar_width, 14.0, outcome.joined, outcome.forced);
+                            let bar = path_bar(
+                                ui,
+                                bar_width,
+                                14.0,
+                                outcome.joined,
+                                outcome.forced,
+                            )
+                            .on_hover_text(PATH_BAR_HINT);
+                            ui.painter().text(
+                                egui::pos2(bar.rect.center().x, bar.rect.bottom() + 3.0),
+                                egui::Align2::CENTER_TOP,
+                                "Gleichstand",
+                                egui::FontId::proportional(11.0),
+                                Color32::from_gray(150),
+                            );
+                            ui.add_space(14.0);
                         });
                     });
                     ui.add_space(10.0);
+                    let text_width = width.min(640.0);
                     let text = |ui: &mut egui::Ui, text: String, color: Color32| {
-                        ui.add(
-                            egui::Label::new(RichText::new(text).size(15.0).color(color)).wrap(),
-                        );
+                        balanced_text(ui, text, 15.0, color, text_width);
                     };
                     text(ui, reason_line(&outcome), Color32::from_gray(205));
                     ui.add_space(if compact { 10.0 } else { 18.0 });
@@ -610,6 +854,20 @@ pub fn end_screen(
                             actions.push(UiAction::Session(SessionRequest::QuitToMenu));
                         }
                     });
+                    let used = ui.min_rect().expand2(egui::vec2(36.0, 22.0));
+                    ui.painter().set(
+                        plate,
+                        egui::Shape::rect_filled(
+                            used,
+                            16.0,
+                            match outcome.ending {
+                                Ending::Metamorphosis => {
+                                    Color32::from_rgba_unmultiplied(4, 12, 18, 215)
+                                }
+                                Ending::Extinction => Color32::from_rgba_unmultiplied(10, 4, 4, 215),
+                            },
+                        ),
+                    );
                 },
             );
         });
@@ -878,14 +1136,22 @@ mod tests {
             .find(|bloc| bloc.head == second)
             .unwrap();
         assert_eq!(second_bloc.forced, 700.0);
-        assert_eq!(
-            gauge.tendency(),
-            Some(if leader.joined > leader.forced {
+        let expected = (gauge.clear_lead() && leader.joined + leader.forced > 0.0).then(|| {
+            if leader.joined > leader.forced {
                 Ending::Metamorphosis
             } else {
                 Ending::Extinction
-            })
-        );
+            }
+        });
+        assert_eq!(gauge.tendency(), expected);
+        // Mit deutlichem Vorsprung und genommenen Welten weist die Tendenz zur Auslöschung.
+        let mut ahead = gauge.clone();
+        ahead.runner_up = leader.population / 2.0;
+        ahead.leader = Some(BlocCensus {
+            forced: 10.0,
+            ..leader
+        });
+        assert_eq!(ahead.tendency(), Some(Ending::Extinction));
         assert_eq!(gauge.risk(), Risk::Low, "am Anfang bricht nichts zusammen");
         assert!(!gauge.final_struggle());
         // Unter der Schwelle: akut.
@@ -895,12 +1161,39 @@ mod tests {
     }
 
     #[test]
+    fn at_the_start_nobody_leads_and_the_tendency_is_open() {
+        let (data, state) = fresh();
+        let holder = Refs {
+            data,
+            state,
+            history: PriceHistory::default(),
+        };
+        let gauge = Gauge::of(&holder.refs());
+        // Sechs gleich große Gemeinschaften, niemand ist beigetreten oder genommen.
+        assert!(!gauge.clear_lead(), "{gauge:?}");
+        assert_eq!(gauge.tendency(), None);
+        let mut game = TestGame::start("--seed 3");
+        game.frames(6);
+        assert!(
+            game.labels()
+                .iter()
+                .any(|(text, _)| text.starts_with("Noch führt kein Verbund deutlich"))
+        );
+        assert!(
+            !game
+                .labels()
+                .iter()
+                .any(|(text, _)| text.contains("Tendenz Auslöschung"))
+        );
+    }
+
+    #[test]
     fn the_bar_shows_the_census_in_a_running_game_at_both_sizes() {
         let path = diplomacy_scene::save_file("endspiel_leiste");
         let mut game = TestGame::start(&format!("--load {}", path.display()));
         game.frames(8);
         let _ = std::fs::remove_file(&path);
-        let (count, leader) = {
+        let (count, leader, clear) = {
             let world = game.world();
             let census = endgame::census(
                 world.resource(),
@@ -910,14 +1203,16 @@ mod tests {
             );
             let data = world.resource::<GameData>();
             let heads = endgame::sovereign_heads(&census, &data.balance.endgame);
-            let leader = census
+            let mut ranked: Vec<_> = census
                 .blocs
                 .iter()
                 .filter(|bloc| heads.contains(&bloc.head))
-                .max_by(|a, b| a.population.total_cmp(&b.population))
                 .copied()
-                .unwrap();
-            (heads.len(), leader)
+                .collect();
+            ranked.sort_by(|a, b| b.population.total_cmp(&a.population));
+            let leader = ranked[0];
+            let second = ranked.get(1).map_or(0.0, |bloc| bloc.population);
+            (heads.len(), leader, leader.population > 1.2 * second)
         };
         for size in [Vec2::new(1600.0, 900.0), Vec2::new(1280.0, 720.0)] {
             game.resize(size);
@@ -927,6 +1222,14 @@ mod tests {
             assert!(game.text(&sovereigns_label(count)).is_some());
             let polities = game.resource::<sim::polity::Polities>().clone();
             assert!(game.text(&polities.get(leader.head).name).is_some());
+            if !clear {
+                assert!(
+                    game.labels()
+                        .iter()
+                        .any(|(text, _)| text.starts_with("Noch führt kein Verbund deutlich"))
+                );
+                continue;
+            }
             let line = format!(
                 "beigetreten {} · genommen {}",
                 population(leader.joined),

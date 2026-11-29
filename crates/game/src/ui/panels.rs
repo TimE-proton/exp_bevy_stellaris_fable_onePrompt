@@ -85,6 +85,8 @@ pub enum UiAction {
     ShowDiplomacy(PolityId),
     /// Die Belagerung dieser Welt in der Orbitansicht zeigen.
     WatchSiege(PlanetId),
+    /// Die vorgemerkte Antwort auf diesen Vorschlag zurücknehmen, ehe sie gilt.
+    RetractAnswer(u32),
     Quit,
 }
 
@@ -265,8 +267,13 @@ pub fn in_game(
     fleets::fleets_window(&ctx, area, sim, state, selection, actions);
     tech::tech_window(&ctx, area, sim, state, actions);
     siege::siege_window(&ctx, area, sim, &mut state.siege, actions);
-    diplomacy::diplomacy_window(&ctx, area, sim, &mut state.diplomacy, actions);
-    analysis::analysis_window(&ctx, area, sim, &mut state.diplomacy);
+    // Diplomatie und Analyse sind hoch; sie enden über der Chronik, damit deren jüngste
+    // Einträge lesbar bleiben.
+    let map = root.available_rect_before_wrap();
+    let above_chronicle =
+        egui::Rect::from_min_max(area.min, egui::pos2(area.right(), map.bottom().max(area.top() + 240.0)));
+    diplomacy::diplomacy_window(&ctx, above_chronicle, sim, &mut state.diplomacy, actions);
+    analysis::analysis_window(&ctx, above_chronicle, sim, &mut state.diplomacy);
     finance::exchange_window(&ctx, area, sim, state, actions);
     finance::treasury_window(&ctx, area, sim, state, actions);
     if state.menu_open {
