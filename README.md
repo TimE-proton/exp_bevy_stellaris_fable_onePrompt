@@ -334,7 +334,7 @@ Kern übergeht ihn beim Laden, Stände ohne Kopf lassen sich weiter laden und he
 Liste nach ihrer Datei. Die Uhrzeit kommt von der Uhr des Rechners und geht nie in die
 Simulation ein.
 
-Spielstände aus einer älteren Fassung des Spiels (Speicherformat unter 7) lassen sich nicht
+Spielstände aus einer älteren Fassung des Spiels (Speicherformat unter 8) lassen sich nicht
 mehr laden. Das Spiel sagt es beim Laden und lässt die laufende Partie, wie sie ist.
 
 ### Forschung
@@ -1678,7 +1678,7 @@ bis 11 von 16 Partien.
 | 4 | Raumkampf mit Schiffsklassen und Modulen | fertig: Flotten und Werften, Staatshaushalt, Forschung, Gefechte der Partie in der 3D-Ansicht, militärische Führung der KI, Stilllegen von Schiffen |
 | 5 | Belagerung, Orbitalgeschütze, Boden- und Untergrundkampf | fertig: Tagesrechner, Belagerung über Befehle in fünf Phasen, Eroberung über den gemeinsamen Besitzwechsel bis zum Ende einer Gemeinschaft, Verteidigung als Anspruch des Staatshaushalts, Folgen für Produktion, Kurse, Zusammenhalt und Kriegsmüdigkeit, Belagerung und Verteidigung durch die KI; im Spiel Fenster „Belagerung“, Tafel der Verteidigung, Marken auf der Karte, Orbitansicht, Meldung vom Ende einer Gemeinschaft |
 | 6 | KI-Gemeinschaften, Diplomatie, verborgene Dispositionen, Enden | fertig: Verträge, Vorschläge, Embargo, Durchfahrt, Kriegsziele und Friedensbedingungen, Schutz und Vereinigung, verborgene Haltungen mit Dossiers, strategische Führung der KI, beide Enden in jeder Partie, Spieler nach Drehbuch für Sweeps; im Spiel Fenster „Diplomatie“ und „Analyse“, Endspiel-Leiste, Endbild für beide Enden |
-| 7 | Speichern/Laden im Menü, Balance, Feinschliff, Tutorial | in Arbeit: Fenster „Speichern“ und „Laden“ mit Angaben je Stand, Rückfragen, automatisches Speichern einmal im Spieljahr, Hilfe der Orbitansicht, Einführung mit Begleiter in zwölf Schritten |
+| 7 | Speichern/Laden im Menü, Balance, Feinschliff, Tutorial | fertig: Fenster „Speichern“ und „Laden“ mit Angaben je Stand, Rückfragen, automatisches Speichern einmal im Spieljahr, Hilfe der Orbitansicht, Einführung mit Begleiter in zwölf Schritten |
 
 Bereits in Meilenstein 1 enthalten, weil spätere Stufen darauf bauen: Gemeinschaften mit
 Planetenbesitz, Koloniegründung, Befehlsprotokoll mit Wiedergabe, Spielstände.
