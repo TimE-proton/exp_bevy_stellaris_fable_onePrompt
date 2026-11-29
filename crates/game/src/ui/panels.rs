@@ -1499,7 +1499,7 @@ mod tests {
     fn main_menu_draws_without_a_window() {
         let mut state = UiState::default();
         let mut actions = Vec::new();
-        frame(|ui| main_menu(ui, &mut state, false, &mut actions));
+        frame(|ui| main_menu(ui, &mut state, &mut actions));
         assert!(
             actions.is_empty(),
             "ohne Eingabe darf nichts ausgelöst werden"

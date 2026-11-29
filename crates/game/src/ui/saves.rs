@@ -52,6 +52,8 @@ pub struct SavesUi {
     pub confirm: Option<Confirm>,
     /// Das Fenster „Speichern“ ist eben aufgegangen und bekommt einen Vorschlag.
     fresh: bool,
+    /// Das Namensfeld soll den Fokus bekommen.
+    focus_name: bool,
     /// Verzeichnis der Spielstände, wie es zuletzt gelesen wurde.
     pub dir: PathBuf,
     /// Gelesene Liste und wofür sie gelesen wurde.
@@ -193,6 +195,7 @@ pub fn windows(
 ) {
     if state.fresh {
         state.fresh = false;
+        state.focus_name = true;
         if state.name.trim().is_empty() {
             state.name = scope.suggestion.chars().take(NAME_MAX).collect();
         }
@@ -240,6 +243,11 @@ fn save_window(
                         .hint_text("Name des Spielstands")
                         .desired_width(320.0),
                 );
+                if state.focus_name {
+                    // Gleich lostippen: Das Feld hat den Fokus, sobald das Fenster aufgeht.
+                    state.focus_name = false;
+                    field.request_focus();
+                }
                 if field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)) {
                     submit = true;
                 }
@@ -453,6 +461,13 @@ fn confirm_window(ctx: &egui::Context, state: &mut SavesUi, actions: &mut Vec<Ui
     let Some(confirm) = state.confirm.clone() else {
         return;
     };
+    let id = egui::Id::new(Some(match &confirm {
+        Confirm::Overwrite { .. } => OVERWRITE_TITLE,
+        Confirm::Delete { .. } => DELETE_TITLE,
+        Confirm::Load { .. } => DISCARD_TITLE,
+    }));
+    // Eine neue Rückfrage liegt über dem Fenster, aus dem sie kommt.
+    ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
     let (title, text, yes) = match &confirm {
         Confirm::Overwrite { name, .. } => (
             OVERWRITE_TITLE,
@@ -482,7 +497,6 @@ fn confirm_window(ctx: &egui::Context, state: &mut SavesUi, actions: &mut Vec<Ui
     egui::Window::new(title)
         .collapsible(false)
         .resizable(false)
-        .order(egui::Order::Foreground)
         .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
         .show(ctx, |ui| {
             ui.set_width(340.0);
@@ -516,5 +530,274 @@ fn confirm_window(ctx: &egui::Context, state: &mut SavesUi, actions: &mut Vec<Ui
         }
         Some(false) => state.confirm = None,
         None => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::saves::{SaveDir, SaveEntry};
+    use crate::state::AppState;
+    use crate::testing::TestGame;
+    use crate::time_control::SimSpeed;
+    use crate::ui::UiState;
+    use bevy::prelude::{KeyCode, Vec2};
+    use sim::clock::{DAYS_PER_YEAR, SimClock, TICKS_PER_DAY};
+    use sim::polity::Polities;
+    use sim::state::{SAVE_FORMAT, SaveHeader, SimConfig};
+
+    fn campaign() -> TestGame {
+        let mut game = TestGame::start("--seed 3");
+        game.frames(4);
+        assert_eq!(game.state(), AppState::InGame);
+        game
+    }
+
+    fn run_days(game: &mut TestGame, frames: usize) {
+        *game.world_mut().resource_mut::<SimSpeed>() = SimSpeed {
+            paused: false,
+            level: 5,
+        };
+        game.frames(frames);
+        game.world_mut().resource_mut::<SimSpeed>().paused = true;
+        game.frames(2);
+    }
+
+    fn ui(game: &mut TestGame) -> &mut SavesUi {
+        // Nur zum Lesen und für das Namensfeld; alles andere geht über Klicks.
+        &mut game.app.world_mut().resource_mut::<UiState>().into_inner().saves
+    }
+
+    fn tick(game: &TestGame) -> u64 {
+        game.resource::<SimClock>().tick
+    }
+
+    fn header(path: &std::path::Path) -> SaveHeader {
+        SaveHeader::read(path).expect("Kopf lesbar")
+    }
+
+    fn fits(game: &mut TestGame, title: &str, size: Vec2) {
+        let rect = game
+            .window_rect(title)
+            .unwrap_or_else(|| panic!("Fenster „{title}“ fehlt bei {size}"));
+        assert!(
+            rect.left() >= 0.0
+                && rect.top() >= 0.0
+                && rect.right() <= size.x
+                && rect.bottom() <= size.y,
+            "„{title}“ {rect:?} ragt bei {size} über den Rand"
+        );
+    }
+
+    #[test]
+    fn saving_overwriting_and_loading_through_the_windows() {
+        let mut game = campaign();
+        run_days(&mut game, 30);
+        let saved_tick = tick(&game);
+        assert!(saved_tick > TICKS_PER_DAY);
+        let player = game.resource::<SimConfig>().player.unwrap();
+        let community = game.resource::<Polities>().get(player).name.clone();
+
+        // F6 öffnet „Speichern“ mit einem Vorschlag aus Gemeinschaft und Jahr.
+        game.key(KeyCode::F6);
+        game.frames(2);
+        assert!(game.window_rect(SAVE_TITLE).is_some());
+        assert!(ui(&mut game).name.starts_with(&community), "{}", ui(&mut game).name);
+        // Das Feld hat den Fokus; getippt wird über die Tastatur.
+        ui(&mut game).name.clear();
+        game.frames(1);
+        game.type_text("Erster Versuch");
+        assert_eq!(ui(&mut game).name, "Erster Versuch");
+        game.click_on(SAVE);
+        game.frames(3);
+        let path = SaveDir(game.save_dir()).named("Erster Versuch");
+        assert!(path.ends_with("erster_versuch.ron"), "{path:?}");
+        let head = header(&path);
+        assert_eq!(head.format, SAVE_FORMAT);
+        let meta = head.meta.expect("Angaben");
+        assert_eq!(meta.name, "Erster Versuch");
+        assert_eq!(meta.community, community);
+        assert_eq!(meta.tick, saved_tick);
+        assert_eq!(meta.seed, 3);
+        assert!(meta.saved_at > 1_700_000_000);
+        assert!(!ui(&mut game).save_open, "das Fenster schließt nach dem Speichern");
+
+        // Derselbe Name später: Das Spiel fragt erst.
+        run_days(&mut game, 20);
+        game.key(KeyCode::F6);
+        game.frames(2);
+        ui(&mut game).name = "Erster Versuch".into();
+        game.frames(1);
+        game.click_on(SAVE);
+        game.frames(2);
+        assert!(game.window_rect(OVERWRITE_TITLE).is_some());
+        game.click_on(NO);
+        game.frames(3);
+        assert_eq!(header(&path).meta.unwrap().tick, saved_tick, "nicht überschrieben");
+        assert!(game.window_rect(OVERWRITE_TITLE).is_none());
+        game.click_on(SAVE);
+        game.frames(2);
+        game.click_on(OVERWRITE);
+        game.frames(3);
+        let later = tick(&game);
+        assert!(later > saved_tick);
+        assert_eq!(header(&path).meta.unwrap().tick, later);
+
+        // Weiterspielen, dann über „Laden“ zurück: Das Spiel fragt, weil Tage ungesichert
+        // sind, und stellt Datum und Gemeinschaft wieder her.
+        run_days(&mut game, 20);
+        assert!(tick(&game) > later + TICKS_PER_DAY);
+        game.key(KeyCode::F8);
+        game.frames(3);
+        assert!(game.window_rect(LOAD_TITLE).is_some());
+        game.click_on(&row_button(LOAD, "Erster Versuch"));
+        game.frames(2);
+        assert!(game.window_rect(DISCARD_TITLE).is_some());
+        game.click_on(DISCARD);
+        game.frames(6);
+        assert_eq!(tick(&game), later);
+        assert_eq!(game.resource::<Polities>().get(player).name, community);
+        assert!(!ui(&mut game).load_open);
+        // Gleich nach dem Laden ist nichts ungesichert: Laden fragt nicht.
+        game.key(KeyCode::F8);
+        game.frames(3);
+        game.click_on(&row_button(LOAD, "Erster Versuch"));
+        game.frames(6);
+        assert!(ui(&mut game).confirm.is_none());
+        assert_eq!(tick(&game), later);
+    }
+
+    #[test]
+    fn the_load_window_greys_incompatible_saves_and_deletes_after_asking() {
+        let mut game = campaign();
+        run_days(&mut game, 10);
+        let dir = SaveDir(game.save_dir());
+        // F5 und ein Stand aus einer älteren Fassung, dazu eine Datei, die keiner ist.
+        game.key(KeyCode::F5);
+        game.frames(3);
+        assert!(dir.quick().is_file());
+        let old = dir.named("alt");
+        std::fs::write(&old, "(format:3,data_hash:1,state:(galaxy:42))").unwrap();
+        std::fs::write(dir.named("kaputt"), "kein Spielstand").unwrap();
+
+        game.key(KeyCode::F8);
+        game.frames(3);
+        assert!(game.button(&row_button(LOAD, crate::saves::QUICK_LABEL)).is_some());
+        assert!(game.disabled_button(&row_button(LOAD, "alt")).is_some());
+        assert!(game.button(&row_button(LOAD, "alt")).is_none());
+        assert!(game.disabled_button(&row_button(LOAD, "kaputt")).is_some());
+        let reason = crate::saves::incompatibility(3).unwrap();
+        assert!(game.text(&reason).is_some(), "Grund fehlt: {reason}");
+        assert!(game.text(crate::saves::UNREADABLE).is_some());
+        // Der jüngste steht oben; die Liste kennt alle drei.
+        let entries: Vec<SaveEntry> = ui(&mut game).entries().to_vec();
+        assert_eq!(entries.len(), 3);
+
+        // Löschen fragt; „Nein“ lässt die Datei liegen.
+        game.click_on(&row_button(REMOVE, "alt"));
+        game.frames(2);
+        assert!(game.window_rect(DELETE_TITLE).is_some());
+        game.click_on(NO);
+        game.frames(2);
+        assert!(old.is_file());
+        game.click_on(&row_button(REMOVE, "alt"));
+        game.frames(2);
+        game.click_on(DELETE);
+        game.frames(3);
+        assert!(!old.is_file());
+        assert!(game.button(&row_button(REMOVE, "alt")).is_none());
+        assert_eq!(ui(&mut game).entries().len(), 2);
+    }
+
+    #[test]
+    fn autosave_rotates_through_three_places_once_a_year() {
+        let mut game = campaign();
+        let dir = SaveDir(game.save_dir());
+        let year = DAYS_PER_YEAR * TICKS_PER_DAY;
+        // Die Zeit steht; nur die Uhr springt über den Jahreswechsel.
+        for (years, slot) in [(1, 1), (2, 2), (3, 3), (4, 1), (5, 2)] {
+            game.world_mut().resource_mut::<SimClock>().tick = years * year + 3;
+            game.frames(3);
+            let meta = header(&dir.auto(slot)).meta.expect("Angaben");
+            assert_eq!(meta.tick, years * year + 3, "Jahr {years}, Platz {slot}");
+            assert_eq!(meta.name, format!("{} {slot}", crate::saves::AUTO_LABEL));
+        }
+        assert!(!dir.auto(4).exists());
+        // Im selben Jahr nicht noch einmal.
+        let before = header(&dir.auto(3)).meta.unwrap();
+        game.world_mut().resource_mut::<SimClock>().tick = 5 * year + 400;
+        game.frames(3);
+        assert_eq!(header(&dir.auto(3)).meta.unwrap(), before);
+        // In der Liste heißen sie „Automatisch“.
+        game.key(KeyCode::F8);
+        game.frames(3);
+        assert!(
+            game.button(&row_button(LOAD, &format!("{} 2", crate::saves::AUTO_LABEL)))
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn the_main_menu_continues_with_the_newest_save_and_lists_all() {
+        let mut game = campaign();
+        run_days(&mut game, 10);
+        game.key(KeyCode::F5);
+        game.frames(3);
+        let saved = tick(&game);
+        game.send(crate::session::SessionRequest::QuitToMenu);
+        game.frames(4);
+        assert_eq!(game.state(), AppState::MainMenu);
+        assert!(game.button(crate::ui::panels::LOAD_MENU).is_some());
+        game.click_on(crate::ui::panels::LOAD_MENU);
+        game.frames(3);
+        assert!(game.window_rect(LOAD_TITLE).is_some());
+        assert!(game.window_rect("hauptmenue").is_none());
+        game.click_on(&row_button(LOAD, crate::saves::QUICK_LABEL));
+        game.frames(6);
+        assert_eq!(game.state(), AppState::InGame);
+        assert_eq!(tick(&game), saved);
+        game.send(crate::session::SessionRequest::QuitToMenu);
+        game.frames(4);
+        game.click_on(crate::ui::panels::CONTINUE);
+        game.frames(6);
+        assert_eq!(game.state(), AppState::InGame);
+        assert_eq!(tick(&game), saved);
+    }
+
+    #[test]
+    fn the_windows_fit_both_window_sizes() {
+        let mut game = campaign();
+        let dir = SaveDir(game.save_dir());
+        // Genug Stände, dass die Liste rollen muss.
+        for index in 0..14 {
+            game.send(crate::session::SessionRequest::SaveNamed {
+                path: dir.named(&format!("Stand {index}")),
+                name: format!("Stand mit einem recht langen Namen {index}"),
+            });
+            game.frames(1);
+        }
+        game.frames(2);
+        for size in [Vec2::new(1280.0, 720.0), Vec2::new(1600.0, 900.0)] {
+            game.resize(size);
+            game.frames(3);
+            game.key(KeyCode::F6);
+            game.frames(4);
+            fits(&mut game, SAVE_TITLE, size);
+            ui(&mut game).name = "Stand 0".into();
+            game.frames(1);
+            game.click_on(SAVE);
+            game.frames(2);
+            game.click_on(NO);
+            game.frames(2);
+            game.key(KeyCode::F8);
+            game.frames(4);
+            fits(&mut game, LOAD_TITLE, size);
+            game.click_on(&row_button(REMOVE, "Stand mit einem recht langen Namen 3"));
+            game.frames(3);
+            fits(&mut game, DELETE_TITLE, size);
+            game.click_on(NO);
+            game.key(KeyCode::F8);
+            game.frames(10);
+        }
     }
 }
