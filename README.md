@@ -1519,24 +1519,48 @@ Jahre) und je wahrer Grundhaltung, und schreibt all das in die CSV (`ending`,
 
 Welches Ende eine Partie nimmt, folgt aus der Mischung der Haltungen: Wo Kooperative den
 Ton angeben, wachsen Verbünde durch Vereinigung zusammen; wo Expansionistische und
-Misstrauische überwiegen, wiegt die Eroberung schwerer. Gemessen über 250 Jahre:
+Misstrauische überwiegen, wiegt die Eroberung schwerer. Gemessen über 250 Jahre, auf den
+Seeds, an denen die Hebel eingestellt wurden (0..32 bzw. 0..16), und zur Gegenprobe auf
+neuen Seeds (40..56), an denen nichts eingestellt wurde:
 
-| Lauf | Partien | Metamorphose | Auslöschung | Jahr (frühestens, Median, spätestens) | Gemeinschaft 0 |
+| Lauf | Seeds | Metamorphose | Auslöschung | Jahr (frühestens, Median, spätestens) | Gemeinschaft 0 |
 |---|---|---|---|---|---|
-| ohne Spieler (`--seeds 0..32`) | 32 | 14 | 18 | 79, 110, 229 | – |
-| `--preset diplomat` (`0..16`) | 16 | 12 | 4 | 67, 95, 150 | führt 12, aufgegangen 2, Vasall 0 |
-| `--preset eroberer` | 16 | 1 | 15 | 77, 119, 183 | führt 5, Vasall 11 |
-| `--preset verweigerer` | 16 | 8 | 8 | 109, 136, 180 | führt 0, Vasall 14 |
+| ohne Spieler | 0..32 | 14 | 18 | 69, 107, 178 | – |
+| ohne Spieler | 40..56 | 7 | 9 | 81, 100, 169 | – |
+| `--preset diplomat` | 0..16 | 9 | 7 | 70, 100, 130 | führt 7, aufgegangen 6, Vasall 3 |
+| `--preset diplomat` | 40..56 | 8 | 8 | 72, 97, 158 | führt 6, aufgegangen 5, Vasall 5 |
+| `--preset eroberer` | 0..16 | 2 | 14 | 32, 89, 128 | führt 5, Vasall 11 |
+| `--preset eroberer` | 40..56 | 1 | 15 | 29, 75, 129 | führt 11, Vasall 5 |
 
-Jede Partie endet genau einmal. Ohne Spieler enden 48 % der Friedensschlüsse ohne
-Bedingungen, 26 % mit Tribut oder Abtretung, 19 % mit Unterwerfung und 7 % durch Diktat.
-Die Dossiers nennen am Ende in 47 % die wahre Grundhaltung zuerst (im Jahr 60 in 51 %,
-Zufall 25 %). Vorher (Meilenstein 6) gewann der Diplomat nach Drehbuch nur in 5 von 16
-Partien die Metamorphose und überdauerte in 4, der Eroberer in 1; ohne Spieler endeten
-58 % der Kriege ohne Bedingungen, und die Dossiers trafen am Ende zu 39 %. Der
-Verweigerer überdauerte vorher in 4 bis 6 Partien, weil im Endkampf schon ein knapper
-Vorsprung entschied; seit dort ohne deutlichen Vorsprung die Macht entscheidet, wird er
-Vasall des Stärkeren.
+Jede Partie endet genau einmal. Die Streuung zwischen Seed-Bereichen ist groß: Was eine
+Zeile über 16 Partien sagt, ist eine Spanne, keine Eigenschaft des Spiels. Die Dossiers
+nennen am Ende die wahre Grundhaltung zuerst in 37 bis 46 % (ohne Spieler 41 % auf
+0..32, 44 % auf 40..56; im Jahr 60 je 49 %; Zufall 25 %); eine frühere Messung von 47 %
+und 51 % auf 0..32 hielt auf neuen Seeds nicht (dort 33 %). Die Prüfung
+`behaviour_identifies_archetype` (Merkmal `reveal`, nur mit `--ignored`) misst 64 %
+gegen ihre Grenze von 60 %.
+
+Plündern ist jetzt selten: ohne Spieler 9 von 1047 gefallenen Welten (0 bis 1 %), mit
+Drehbuch 0 bis 4 Welten je 16 Partien; vorher 15 bis 18 %, meist um wenige hundert
+Credits. Gewollt waren eher 3 bis 8 %; `sack_min_months` und `sack_greed` sind die Hebel.
+
+Belagerungen enden ohne Spieler (0..32) 480-mal im Sturm, 316-mal durch Aushungern und
+251-mal durch Übergabe; nach dem Weg, der die meisten Tage galt, gezählt sind es 619
+Aushungern, 322 Sturm und 106 Beschuss. Beides stimmt: Die meisten Belagerungen hungern
+aus (85 % der Belagerungstage) und enden mit einem billigen Sturm auf die geschwächte
+Garnison; die Chronik meldet dann „gestürmt“.
+
+Vorher (Meilenstein 6) gewann der Diplomat nach Drehbuch nur in 5 von 16 Partien die
+Metamorphose und überdauerte in 4, der Eroberer in 1; ohne Spieler endeten 58 % der
+Kriege ohne Bedingungen, und die Dossiers trafen am Ende zu 39 %. Eine Zwischenmessung
+(„diplomat 12 von 16, führt 12“) galt nur auf den Seeds, an denen eingestellt wurde; auf
+neuen Seeds waren es 8 von 16, und zweimal endete eine Partie in der Auslöschung, obwohl
+der Diplomat den überdauernden Verbund führte, weil der Endkampf ohne Sieger den
+Angreifer als genommen zählte. Seit der Schwächere sich dort aus eigenem Willen
+unterstellt, zählt er als beigetreten. Der Eroberer überdauerte auf neuen Seeds vorher
+in keiner Partie, weil das Drehbuch ferne Ziele mit halbem Tank anfuhr und nach wenigen
+Tagen wieder abzog; seit es nur Ziele in Reichweite eines Hafens wählt, führt er in 5
+bis 11 von 16 Partien.
 
 ## Stand
 

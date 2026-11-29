@@ -495,7 +495,10 @@
                 // 0,3, loss_weight 2 und haste 3 fielen unter der Vorgabe feldzug 64 % der
                 // Welten im Sturm, 35 % durch Aushungern und 1 % unter Beschuss; mit 0,12,
                 // 3,5, haste 4 und prize_ruthless 1,5 sind es 49, 48 und 3 %, ohne Vorgabe
-                // 35, 60 und 4 %: Es entscheidet die Stärke der Garnison.
+                // 35, 60 und 4 %: Es entscheidet die Stärke der Garnison. (Nach dem
+                // Ausgang gezählt endet die Mehrzahl im Sturm, oft nach langem Aushungern;
+                // zuletzt unter feldzug 162 Aushungern, 141 Sturm, 13 Beschuss nach dem
+                // überwiegenden Weg bei 202 Stürmen und 34 Aushungerungen nach Ausgang.)
                 upkeep_weight: 0.12,
                 loss_weight: 3.5,
                 prize_weight: 1.0,

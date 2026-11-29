@@ -94,7 +94,8 @@
         // Rüstung im Frieden als Indiz (einmal im Jahr, siehe evidence::arming_acts).
         // Gemessen (32 Partien, 250 Jahre, zusammen mit dem Embargo als Tat): Im Jahr 60
         // nennen 51 % der Dossiers die wahre Grundhaltung zuerst (vorher 46 %), am Ende
-        // 47 % (vorher 35 %).
+        // 47 % (vorher 35 %). Auf diesen Seeds eingestellt; auf neuen (40..56) zuletzt im
+        // Jahr 60 49 %, am Ende 44 %, mit großer Streuung (33 bis 50 %).
         continuous_evidence: true,
         // Die KI trägt selbst Bindungen an und plant Kriege (nach der Gründerzeit).
         ai_openings: true,
