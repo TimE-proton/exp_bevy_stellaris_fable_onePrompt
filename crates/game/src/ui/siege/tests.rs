@@ -271,7 +271,11 @@ fn the_card_is_described_as_the_core_tells_it() {
     assert_eq!(state_text(&card), "läuft");
     assert_eq!(Role::of(Some(ME), &card), Role::Attacker);
     assert_eq!(Role::of(Some(card.defender), &card), Role::Defender);
-    assert_eq!(Role::of(Some(PolityId(3)), &card), Role::Onlooker);
+    let onlooker = (0..)
+        .map(PolityId)
+        .find(|polity| *polity != ME && *polity != card.defender)
+        .unwrap();
+    assert_eq!(Role::of(Some(onlooker), &card), Role::Onlooker);
     assert_eq!(Role::of(None, &card), Role::Onlooker);
     // Ohne Orbitalhoheit ruht die Belagerung, auch wenn das System gesperrt bleibt.
     let resting = SiegeCard {
@@ -1066,12 +1070,14 @@ fn the_overview_sums_what_the_cards_say() {
     assert!((upkeep - cards.iter().map(|card| card.upkeep).sum::<f64>()).abs() < 1e-6);
     assert!(plan_upkeep >= upkeep - 1e-6 || build_cost == 0.0);
     let mut ui = SiegeUi::default();
-    let mut screen = Screen::new(1600.0, 900.0);
+    // Hoch genug für die Liste aller eigenen Welten und die Tafel darunter: Im Stand der
+    // Partie hat die Gemeinschaft schon viele Welten genommen.
+    let mut screen = Screen::new(1600.0, 2400.0);
     let mut draw = |root: &mut egui::Ui| {
         ui.cache.refresh(&refs);
         egui::Window::new("Probe")
             .default_width(600.0)
-            .default_height(860.0)
+            .default_height(2360.0)
             .vscroll(true)
             .show(root.ctx(), |inner| {
                 defense::defense_overview(inner, &refs, ME, &mut ui, &mut Vec::new());

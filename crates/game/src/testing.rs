@@ -463,29 +463,29 @@ pub mod conquest {
     use std::path::PathBuf;
     use std::sync::OnceLock;
 
-    /// Seed der Partie. Seed 3 trug die Tests, bis auch die KI belagert und verteidigt;
-    /// seither ruht dort kein Bodenkrieg mehr, weil die Flotte des Belagerers nie vom
-    /// Orbit abzieht. Seed 30 hat wieder den ganzen Ablauf an einer Welt.
-    pub const SEED: u64 = 30;
+    /// Seed der Partie. Seed 3 trug die Tests, bis auch die KI belagert und verteidigt,
+    /// danach Seed 30; seit das Drehbuch nur Ziele in Reichweite eines Hafens wählt und
+    /// dort nachtankt, endet der Nachbar in Seed 30 nicht mehr. Seed 12 hat wieder den
+    /// ganzen Ablauf an einer Welt.
+    pub const SEED: u64 = 12;
     /// Tag, an dem das Drehbuch den Krieg erklärt.
     pub const WAR_DAY: u64 = 25 * sim::clock::DAYS_PER_YEAR;
-    /// Tage nach der Kriegserklärung, alle an der Welt Vesedor I außer dem letzten:
-    /// Beschuss seit einer Woche (Phase 3 vom Tag 174 an; die Garnison führt noch ihre
-    /// Grundbefehle); der Tag vor der Landung auf ihr (Phase 2, gelandet wird am Tag 650);
-    /// ihr Bodenkrieg kurz vor dem Fall am Tag 666, während die Belagerung ruht (die
-    /// Flotte ist vom Tag 651 an abgezogen, die Truppe am Boden kämpft weiter); die
-    /// Belagerung der letzten Welt des Nachbarn (Ithanheim I, Bodenkrieg) am Tag vor ihrem
-    /// Fall, mit dem der Nachbar endet.
+    /// Tage nach der Kriegserklärung, alle an der Welt Ithbal I außer dem letzten:
+    /// Beschuss seit einer Woche (die erste Belagerung, Phase 3 vom Tag 1717 an; die
+    /// Garnison führt noch ihre Grundbefehle); der Tag vor der Landung auf ihr (in der
+    /// dritten Belagerung, Phase 2, gelandet wird am Tag 2061); ihr Bodenkrieg kurz vor
+    /// dem Fall am Tag 2087, während die Belagerung ruht (die Flotte ist vom Tag 2064 an
+    /// abgezogen, die Truppe am Boden kämpft weiter); die Belagerung der letzten Welt
+    /// des Nachbarn (Ithbal II, Bodenkrieg) am Tag vor ihrem Fall, mit dem der Nachbar
+    /// endet.
     ///
     /// Gefunden mit einer Sonde, die die Partie Tag für Tag nachrechnete und die Karten
     /// der Belagerungen (Welt, Belagerer, Phase, Orbitalhoheit, Truppen, Feuerbefehl) und
-    /// das Ende von Gemeinschaften ausgab. Neu bestimmt, seit Truppen an Bord von ihrem
-    /// Nachschub zehren (das Drehbuch schifft sie seither mit dem größten Nachschub ein)
-    /// und die KI ihre Wege nach Garnison und Raublust wählt.
-    pub const BOMBARDMENT: u64 = 181;
-    pub const LANDING: u64 = 649;
-    pub const GROUND: u64 = 660;
-    pub const LAST_WORLD: u64 = 2105;
+    /// das Ende von Gemeinschaften ausgab, über die Seeds 0 bis 39.
+    pub const BOMBARDMENT: u64 = 1724;
+    pub const LANDING: u64 = 2060;
+    pub const GROUND: u64 = 2084;
+    pub const LAST_WORLD: u64 = 2334;
     const STOPS: [u64; 4] = [BOMBARDMENT, LANDING, GROUND, LAST_WORLD];
 
     fn states() -> &'static (GameData, Vec<SimState>) {

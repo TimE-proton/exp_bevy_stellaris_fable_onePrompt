@@ -1309,11 +1309,11 @@ impl WarScript {
 
     /// Führt den Eroberungszug von `a` einen Tag weiter, mit gewöhnlichen Befehlen:
     ///
-    /// - Ziel ist die Welt des Gegners, die einem eigenen oder verbündeten Hafen am
-    ///   nächsten liegt und nicht sein Sitz ist, solange `a` ihm noch keine Welt genommen
-    ///   hat; danach sein Sitz. Gewählt wird nur, was vom nächsten Hafen aus mit vollem
-    ///   Tank nach Hin- und Rückweg noch [`CONQUEST_STATION_FUEL`] im Orbit erlaubt; erst
-    ///   wenn nichts so nah liegt, die nächste Welt überhaupt.
+    /// - Ziel ist die Welt des Gegners, die dem eigenen Sitz am nächsten liegt und nicht
+    ///   sein Sitz ist, solange `a` ihm noch keine Welt genommen hat; danach sein Sitz.
+    ///   Gewählt wird nur, was vom nächsten eigenen oder verbündeten Hafen aus mit vollem
+    ///   Tank nach Hin- und Rückweg noch [`CONQUEST_STATION_FUEL`] im Orbit erlaubt; liegt
+    ///   nichts so nah, sammeln sich die Flotten zu Hause.
     /// - Zu Hause vereinigen sich die Flotten mit der größten dort; kein Neubau läuft
     ///   einzeln aus. Jede Flotte schifft zu Hause ein, was an Regulären bereitsteht und
     ///   an Bord passt, fährt mit vollen Tanks im Blockadeauftrag über den Hafen am Ziel,
@@ -1412,13 +1412,14 @@ impl WarScript {
             let taken = galaxy
                 .planets_of(a)
                 .any(|planet| sieges.defense(planet.id).occupied_from == Some(enemy));
+            // Die nächste nach Sprüngen vom eigenen Sitz.
+            let hops = galaxy.hops_from(home_system);
             let closest = |filter: &dyn Fn(&crate::galaxy::Planet) -> bool| {
                 galaxy
                     .planets_of(enemy)
                     .filter(|planet| filter(planet))
-                    .map(|planet| (leg(planet.system), planet.id))
-                    .min_by(|x, y| x.0.total_cmp(&y.0).then(x.1.cmp(&y.1)))
-                    .map(|(_, planet)| planet)
+                    .min_by_key(|planet| (hops[planet.system.index()], planet.id))
+                    .map(|planet| planet.id)
             };
             let outlying = closest(&|planet| Some(planet.id) != seat && in_reach(planet.system));
             let seat_in_reach = seat.filter(|seat| in_reach(galaxy.planet(*seat).system));
