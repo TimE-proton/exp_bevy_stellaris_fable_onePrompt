@@ -179,7 +179,9 @@ pub fn main_menu(root: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<UiA
             ui.vertical_centered_justified(|ui| {
                 if ui
                     .add(egui::Button::new(
-                        RichText::new(crate::tutorial::TITLE).size(18.0),
+                        RichText::new(crate::tutorial::TITLE)
+                            .size(18.0)
+                            .color(ACCENT),
                     ))
                     .on_hover_text(
                         "Eine echte Partie mit ruhigem Start. Ein Begleiter führt in elf kurzen \
@@ -191,7 +193,9 @@ pub fn main_menu(root: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<UiA
                     actions.push(UiAction::Session(SessionRequest::Tutorial));
                 }
             });
-            ui.small("Für den Anfang: eine ruhige Partie mit Begleiter.");
+            ui.vertical_centered(|ui| {
+                ui.small("Für den Anfang: eine ruhige Partie mit Begleiter.");
+            });
             ui.add_space(12.0);
             ui.horizontal(|ui| {
                 ui.label("Seed");

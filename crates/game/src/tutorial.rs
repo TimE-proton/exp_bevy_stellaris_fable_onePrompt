@@ -103,9 +103,11 @@ pub const STEPS: [Step; 11] = [
     },
     Step {
         title: "Der Markt",
-        text: "Jedes System hat seinen eigenen Markt. Ein hoher Preis heißt: Das Gut ist hier \
-               knapp, Händler bringen es her, und wer es herstellt, verdient. Öffnen Sie den \
-               Reiter „Markt“ und nehmen Sie ein Gut ins Preisdiagramm oder heraus.",
+        text: "Jedes System hat seinen eigenen Markt. Ein Preis über dem Richtpreis heißt: Das \
+               Gut ist hier knapp, Händler bringen es her, und wer es herstellt, verdient. Am \
+               ersten Tag stehen noch alle bei 100 %; sobald die Zeit läuft, zeigt das \
+               Diagramm, was knapp wird. Öffnen Sie den Reiter „Markt“ und nehmen Sie ein Gut \
+               ins Diagramm oder heraus.",
         goals: &[
             (Goal::MarketTab, "Reiter „Markt“ geöffnet"),
             (Goal::PriceChart, "ein Gut im Diagramm ein- oder ausgeblendet"),
@@ -161,8 +163,9 @@ pub const STEPS: [Step; 11] = [
         title: "Diplomatie",
         text: "Die anderen Gemeinschaften verfolgen eigene Ziele und verraten sie nicht. \
                Verträge beginnen mit Handel; auf ihm baut alles Weitere auf, bis hin zur \
-               Vereinigung. Öffnen Sie „Diplomatie“ (F2), wählen Sie eine Gemeinschaft und \
-               machen Sie einen Vorschlag.",
+               Vereinigung. In der Gründerzeit bis 2440 lehnen noch alle ab, nennen aber ihren \
+               Grund. Öffnen Sie „Diplomatie“ (F2), wählen Sie eine Gemeinschaft und schlagen \
+               Sie Handel vor.",
         goals: &[
             (Goal::DiplomacyOpen, "Fenster „Diplomatie“ geöffnet"),
             (Goal::Proposal, "einen Vorschlag gemacht"),
@@ -245,6 +248,8 @@ struct Baseline {
     chart: Option<Vec<bool>>,
     /// Dossier, das die Analyse zuerst zeigte.
     dossier: Option<PolityId>,
+    /// Hat der Spieler seit Beginn des Schritts etwas gewählt (auch dasselbe noch einmal)?
+    picked: bool,
 }
 
 /// Was der Begleiter in einem Frame an Oberfläche und Partie abliest.
@@ -252,6 +257,8 @@ struct Baseline {
 pub struct Seen {
     pub camera: (Vec2, f32),
     pub system: Option<SystemId>,
+    /// In diesem Frame hat der Spieler auf der Karte oder in einer Tafel etwas gewählt.
+    pub picked: bool,
     /// Die Welt, die die linke Tafel zeigt, gehört dem Spieler.
     pub own_world: bool,
     pub tab: LeftTab,
@@ -276,6 +283,7 @@ impl Baseline {
             day: seen.day,
             chart: None,
             dossier: None,
+            picked: false,
         }
     }
 }
@@ -384,7 +392,9 @@ impl TutorialUi {
                     || (seen.camera.1 / scale.max(1e-6) - 1.0).abs() > 0.12
             }
             Goal::OtherSystem => seen.system.is_some() && seen.system != base.system,
-            Goal::OwnWorld => seen.tab == LeftTab::Overview && seen.own_world,
+            // Zu Beginn ist die Heimat schon gewählt: Es zählt erst, wenn der Spieler sie
+            // selbst wählt.
+            Goal::OwnWorld => base.picked && seen.tab == LeftTab::Overview && seen.own_world,
             Goal::MarketTab => seen.tab == LeftTab::Market && seen.system.is_some(),
             Goal::PriceChart => base.chart.as_ref().is_some_and(|chart| *chart != seen.chart),
             Goal::ProductionTab => seen.tab == LeftTab::Production && seen.own_world,
@@ -416,7 +426,8 @@ impl TutorialUi {
             return false;
         };
         let mut pause = false;
-        if self.entered != Some(step) {
+        let entering = self.entered != Some(step);
+        if entering {
             self.entered = Some(step);
             self.baseline = None;
             self.ticked.clear();
@@ -430,6 +441,8 @@ impl TutorialUi {
         if base.dossier.is_none() && seen.analysis {
             base.dossier = seen.dossier;
         }
+        // Eine Wahl im Frame, in dem der Schritt beginnt, gehört noch zum vorigen.
+        base.picked |= seen.picked && !entering;
         for (goal, _) in STEPS[step].goals {
             if !self.ticked.contains(goal) && self.met(*goal, seen, &base) {
                 self.ticked.push(*goal);
@@ -509,6 +522,7 @@ fn track(
     let seen = Seen {
         camera: (transform.translation.truncate(), scale),
         system: selection.system,
+        picked: selection.is_changed(),
         own_world,
         tab: ui_state.tab,
         chart: ui_state.chart_goods.clone(),
@@ -573,7 +587,7 @@ pub fn guide(ui: &mut egui::Ui, tutorial: &mut TutorialUi) {
     };
     let current = &STEPS[step];
     ui.label(RichText::new(current.title).strong());
-    ui.add(egui::Label::new(detail(current.text)).wrap());
+    ui.add(egui::Label::new(RichText::new(current.text).size(12.0)).wrap());
     ui.add_space(2.0);
     for (goal, label) in current.goals {
         let (sign, color) = if tutorial.ticked(*goal) {
@@ -671,6 +685,25 @@ mod tests {
         settle(&mut tutorial, &now);
         assert_eq!(tutorial.current(), Some(1));
         assert_eq!(tutorial.marks[0], Mark::Done);
+    }
+
+    #[test]
+    fn the_home_world_counts_only_once_the_player_chooses_it_himself() {
+        let mut tutorial = TutorialUi::fresh();
+        tutorial.marks[0] = Mark::Skipped;
+        let mut now = seen();
+        now.own_world = true;
+        // Die Wahl beim Start der Partie gehört nicht zum Schritt.
+        now.picked = true;
+        tutorial.observe(&now, 0.02);
+        now.picked = false;
+        settle(&mut tutorial, &now);
+        assert_eq!(tutorial.current(), Some(1), "die Heimat war schon gewählt");
+        now.picked = true;
+        tutorial.observe(&now, 0.02);
+        now.picked = false;
+        settle(&mut tutorial, &now);
+        assert_eq!(tutorial.marks[1], Mark::Done, "ein Klick auf die eigene Welt genügt");
     }
 
     #[test]

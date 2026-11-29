@@ -393,3 +393,26 @@ fn the_manual_describes_saving_and_loading_as_the_game_offers_it() {
             .any(|(keys, _)| *keys == "F6 / F8")
     );
 }
+
+#[test]
+fn the_manual_describes_the_tutorial_as_the_game_offers_it() {
+    use crate::tutorial::{END, HIDE, SEED, SHOW, SKIP, STEPS, TITLE};
+    use crate::ui::endgame::ENDINGS;
+    let part = section("### Einführung").replace('\n', " ");
+    for label in [TITLE, SKIP, END, HIDE, SHOW, ENDINGS] {
+        assert!(part.contains(&format!("„{label}“")), "„{label}“ fehlt");
+    }
+    assert!(part.contains(&format!("Seed {SEED}")));
+    // Jeder Schritt hat seine Zeile in der Tabelle, in der Reihenfolge des Spiels.
+    for (index, step) in STEPS.iter().enumerate() {
+        assert!(
+            part.contains(&format!("| {} {} |", index + 1, step.title)),
+            "Schritt „{}“ fehlt",
+            step.title
+        );
+    }
+    assert!(section("## Bedienung").contains("\n### Einführung\n"));
+    let start = section("## Starten").replace('\n', " ");
+    assert!(start.contains(&format!("„{TITLE}“")) && start.contains("--tutorial"));
+    assert!(USAGE.contains("  --tutorial "));
+}

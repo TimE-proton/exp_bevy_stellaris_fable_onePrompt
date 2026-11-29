@@ -292,19 +292,20 @@ fn balanced_text(ui: &mut egui::Ui, text: String, size: f32, color: Color32, max
 
 /// Die Endspiel-Leiste: kompakt, oben in der Tafel „Gemeinschaften“.
 /// Fenster „Die zwei Enden“: dieselbe Erklärung wie der Schwebetext der Leiste, zum Lesen
-/// ohne die Maus still zu halten. Es steht links neben der rechten Tafel.
-fn endings_window(ctx: &egui::Context, open: &mut bool) {
+/// ohne die Maus still zu halten. Es steht links von `right`, dem Rand der rechten Tafel.
+fn endings_window(ctx: &egui::Context, right: f32, open: &mut bool) {
     let screen = ctx.content_rect();
+    let width = 360.0_f32.min(screen.width() - 40.0);
     egui::Window::new(ENDINGS)
         .open(open)
         .collapsible(false)
         .resizable(false)
         .pivot(egui::Align2::RIGHT_TOP)
-        .default_pos([screen.right() - 300.0, screen.top() + 48.0])
+        .default_pos([right, screen.top() + 52.0])
         .constrain_to(screen)
-        .default_width(380.0)
+        .default_width(width)
         .show(ctx, |ui| {
-            ui.set_width(380.0);
+            ui.set_width(width);
             for (index, paragraph) in ENDINGS_HINT.split("\n\n").enumerate() {
                 let text = match index {
                     1 => RichText::new(paragraph).color(METAMORPHOSIS_COLOR),
@@ -340,7 +341,8 @@ pub fn bar(ui: &mut egui::Ui, sim: &SimRefs, end: &mut EndUi) {
         }
     });
     header.response.on_hover_text(ENDINGS_HINT);
-    endings_window(ui.ctx(), &mut end.endings_open);
+    // Links neben der Tafel: Die Leiste selbst bleibt sichtbar.
+    endings_window(ui.ctx(), ui.max_rect().left() - 8.0, &mut end.endings_open);
     if let Some(outcome) = &sim.endgame.outcome {
         ui.add(egui::Label::new(detail(survivor_line(sim, outcome)).color(MUTED)).wrap());
         if ui

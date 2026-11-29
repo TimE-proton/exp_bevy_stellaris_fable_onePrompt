@@ -186,4 +186,14 @@ mod tests {
             PathBuf::from("bild_1.png")
         );
     }
+
+    #[test]
+    fn the_tutorial_brings_its_own_seed() {
+        let args = parse("--tutorial --selftest 60").unwrap();
+        assert!(args.tutorial);
+        for other in ["--seed 3", "--load x.ron", "--practice"] {
+            let error = parse(&format!("--tutorial {other}")).unwrap_err();
+            assert!(error.contains("--tutorial"), "{error}");
+        }
+    }
 }

@@ -13,10 +13,12 @@ cargo run
 ```
 
 Startet das Spiel. Der erste Build übersetzt Bevy vollständig und dauert einige Minuten.
-Das Hauptmenü bietet „Neue Partie“ (mit Seed), „Weiterspielen“ (der jüngste Spielstand, der
-sich laden lässt), „Laden …“ (alle Spielstände), „Gefechtsübung“ und „Beenden“.
-`cargo run -- --load saves/name.ron` lädt einen Stand gleich beim Start. Spielstände liegen
-in `saves/` im Verzeichnis, aus dem das Spiel gestartet wurde.
+Das Hauptmenü bietet „Einführung“ (eine ruhige Partie mit Begleiter, siehe
+[Einführung](#einführung)), „Neue Partie“ (mit Seed), „Weiterspielen“ (der jüngste
+Spielstand, der sich laden lässt), „Laden …“ (alle Spielstände), „Gefechtsübung“ und
+„Beenden“. `cargo run -- --load saves/name.ron` lädt einen Stand gleich beim Start,
+`cargo run -- --tutorial` beginnt sofort die Einführung. Spielstände liegen in `saves/` im
+Verzeichnis, aus dem das Spiel gestartet wurde.
 
 ```bash
 cargo dev
@@ -194,6 +196,57 @@ zwanzig Tage vor dem Ausgang (Beobachter; mit `--load` laden und die Zeit laufen
 Gemeinschaft ihres Verbunds als Spieler, und `jahr60.ron` mitten in der Partie.
 
 ## Bedienung
+
+Wer das Spiel zum ersten Mal startet, beginnt am besten mit der Einführung (nächster
+Abschnitt); sie zeigt alles hier Beschriebene an einer echten Partie.
+
+### Einführung
+
+„Einführung“ im Hauptmenü beginnt eine gewöhnliche Partie mit dem festen Seed 21 und blendet
+unten in der rechten Tafel einen Begleiter ein. Der Seed ist so gewählt, dass der Anfang
+ruhig ist: Die nächste fremde Hauptwelt liegt vier Sprünge entfernt, in zwei Sprüngen
+warten sechs gut bewohnbare freie Welten, und ohne Spieler bleibt die erste Gemeinschaft 25
+Jahre lang in keinem Krieg (geprüft in `tutorial.rs`).
+
+Der Begleiter führt in elf Schritten durch das Spiel. Jeder Schritt erklärt in zwei bis vier
+Sätzen, wozu etwas gut ist, und nennt ein oder zwei Ziele mit Kreis (offen) oder Haken
+(erfüllt). Ein Ziel hakt sich von selbst ab, sobald es wirklich getan ist; einen Knopf
+„Weiter“ gibt es nicht. Ist ein Schritt erfüllt, steht er eine Sekunde lang mit
+„Geschafft!“, dann folgt der nächste. Die Punkte unter der Überschrift zeigen den Weg:
+grün erledigt, grau übersprungen, gelb an der Reihe.
+
+| Schritt | Ziele |
+|---|---|
+| 1 Die Karte | Karte verschieben oder zoomen; ein anderes System wählen |
+| 2 Die eigene Welt | die eigene Welt selbst wählen (Karte, Liste oder der Name der Gemeinschaft rechts), Reiter „Übersicht“ |
+| 3 Der Markt | Reiter „Markt“; ein Gut im Preisdiagramm ein- oder ausblenden |
+| 4 Produktion und Ketten | Reiter „Produktion“ einer eigenen Welt; Fenster „Ketten“ |
+| 5 Die Zeit | die Zeit laufen lassen, bis fünf Tage vergangen sind |
+| 6 Forschung | Fenster „Forschung“; ein Forschungsziel wählen |
+| 7 Flotten | Fenster „Flotten“; ein Schiff bestellen oder eine Flotte bewegen |
+| 8 Diplomatie | Fenster „Diplomatie“; einen Vorschlag machen |
+| 9 Analyse | Fenster „Analyse“; das Dossier einer zweiten Gemeinschaft ansehen |
+| 10 Das Endspiel | „Die zwei Enden“ an der Endspiel-Leiste öffnen |
+| 11 Zugabe: Börse und Staat | Fenster „Börse“ oder „Staat“ (freiwillig) |
+
+Abgelesen wird an der Oberfläche (Reiter, Fenster, Auswahl, Kamera, Datum) und an den
+Befehlen, die der Spieler schickt; Bestellung, Forschungsziel und Vorschlag zählen schon,
+wenn sie bei stehender Zeit vorgemerkt sind. Was der Spieler vorher schon getan hat, zählt
+mit; nur die Heimat, die zu Beginn gewählt ist, muss er im zweiten Schritt selbst wählen.
+Beginnt ein Schritt, der die Karte in Ruhe zeigen will (alle außer „Die Zeit“), hält der
+Begleiter die Zeit einmal an; danach bleibt das Spiel ganz in der Hand des Spielers.
+
+„Überspringen“ lässt einen Schritt aus, „Einführung beenden“ schließt den Begleiter für
+diese Partie, die als gewöhnliche weiterläuft. „Ausblenden“ nimmt ihn nur aus der Tafel; die
+Hilfe (F1) bietet dann „Einführung zeigen“. Der Fortschritt gehört der Oberfläche, nicht der
+Simulation: Ein Spielstand aus der Einführung trägt ihn im Kopf (die Liste „Laden“ nennt ihn
+„Einführung“), und nach dem Laden geht es beim selben Schritt weiter. In der Schlacht- und
+der Orbitansicht ruht der Begleiter.
+
+Unter dem Titel der Endspiel-Leiste öffnet „Die zwei Enden“ in jeder Partie ein Fenster mit
+der Erklärung beider Enden, die sonst als Schwebetext an der Leiste steht.
+
+### Tasten und Knöpfe
 
 | Eingabe | Wirkung |
 |---|---|
@@ -1457,7 +1510,7 @@ Partien.
 | 4 | Raumkampf mit Schiffsklassen und Modulen | fertig: Flotten und Werften, Staatshaushalt, Forschung, Gefechte der Partie in der 3D-Ansicht, militärische Führung der KI, Stilllegen von Schiffen |
 | 5 | Belagerung, Orbitalgeschütze, Boden- und Untergrundkampf | fertig: Tagesrechner, Belagerung über Befehle in fünf Phasen, Eroberung über den gemeinsamen Besitzwechsel bis zum Ende einer Gemeinschaft, Verteidigung als Anspruch des Staatshaushalts, Folgen für Produktion, Kurse, Zusammenhalt und Kriegsmüdigkeit, Belagerung und Verteidigung durch die KI; im Spiel Fenster „Belagerung“, Tafel der Verteidigung, Marken auf der Karte, Orbitansicht, Meldung vom Ende einer Gemeinschaft |
 | 6 | KI-Gemeinschaften, Diplomatie, verborgene Dispositionen, Enden | fertig: Verträge, Vorschläge, Embargo, Durchfahrt, Kriegsziele und Friedensbedingungen, Schutz und Vereinigung, verborgene Haltungen mit Dossiers, strategische Führung der KI, beide Enden in jeder Partie, Spieler nach Drehbuch für Sweeps; im Spiel Fenster „Diplomatie“ und „Analyse“, Endspiel-Leiste, Endbild für beide Enden |
-| 7 | Speichern/Laden im Menü, Balance, Feinschliff, Tutorial | in Arbeit: Fenster „Speichern“ und „Laden“ mit Angaben je Stand, Rückfragen, automatisches Speichern einmal im Spieljahr, Hilfe der Orbitansicht |
+| 7 | Speichern/Laden im Menü, Balance, Feinschliff, Tutorial | in Arbeit: Fenster „Speichern“ und „Laden“ mit Angaben je Stand, Rückfragen, automatisches Speichern einmal im Spieljahr, Hilfe der Orbitansicht, Einführung mit Begleiter in elf Schritten |
 
 Bereits in Meilenstein 1 enthalten, weil spätere Stufen darauf bauen: Gemeinschaften mit
 Planetenbesitz, Koloniegründung, Befehlsprotokoll mit Wiedergabe, Spielstände.
