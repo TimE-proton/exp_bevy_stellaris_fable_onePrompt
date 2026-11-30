@@ -51,8 +51,10 @@ cargo headless run --seed 7 --years 30 --war 10:0:1 --war 12:2:1 --peace 20:0:1 
     --navy 11:alle:1 --order 14:1:speer:1,dolch:2@kolonie
 ```
 
-Kriege, Bestellungen und Flottenprogramme nach Drehbuch: Ob Krieg herrscht, entscheidet
-noch keine KI; geführt werden die Flotten von ihr. Jede Angabe beginnt mit dem Jahr und
+Kriege, Bestellungen und Flottenprogramme nach Drehbuch: Die Angaben setzen Kriege und
+Frieden zu festen Jahren, zusätzlich zu denen, die die strategische Führung der KI selbst
+erklärt (siehe [Diplomatie und verborgene Haltungen](#diplomatie-und-verborgene-haltungen));
+geführt werden die Flotten von der KI. Jede Angabe beginnt mit dem Jahr und
 darf beliebig oft stehen:
 
 - `--war JAHR:A:B`: Gemeinschaft A erklärt B den Krieg. `--peace JAHR:A:B` schließt
@@ -165,6 +167,9 @@ Zustandsprüfsummen. Zwei Aufrufe mit gleichem Seed müssen dieselben Zahlen lie
 - Rust 1.97.1 (wird über `rust-toolchain.toml` automatisch gewählt).
 - Linux: ein Vulkan-Treiber und `libxkbcommon-x11-0`. Audio und Gamepad sind abgeschaltet,
   ALSA- und udev-Entwicklungspakete werden deshalb nicht gebraucht.
+- Ein Bildschirm ab 1280×720. Das Fenster öffnet mit 1600×900; ist der Bildschirm
+  kleiner, verkleinert das Spiel es beim Start auf den Bildschirm (`crates/game/src/window_fit.rs`).
+  Alle Fenster der Oberfläche sind für 1280×720 und 1600×900 geprüft.
 - Fenster laufen über X11 (auf Wayland-Desktops über XWayland). Natives Wayland:
   `cargo run --features wayland`, braucht `libwayland-dev` und `libxkbcommon-dev`.
 
@@ -288,6 +293,11 @@ Tagen.
 Die Tabelle gilt für die Karte der Partie. Die Schlachtansicht hat eine eigene Steuerung,
 siehe unten.
 
+Systemnamen, die auf der Karte ineinanderliefen, weichen: Sichtbar bleibt das gewählte
+System, dann das mit mehr Planeten; die anderen Namen erscheinen, sobald die Karte nah
+genug ist (`declutter` in `crates/game/src/map.rs`). Der Schließknopf (x) jedes Fensters
+heißt für Vorleseprogramme „Fenster schließen“.
+
 Befehle gelten mit dem nächsten Takt der Simulation. Steht die Zeit, sind sie vorgemerkt,
 und ein Hinweis unten in der Mitte des Fensters sagt es. Was vorgemerkt ist, zählt für die Knöpfe schon:
 Ein Befehl, den es nur einmal geben kann (Rückzug, Vereinigen, Streichen), wird nicht noch
@@ -322,6 +332,10 @@ Das Menü der Partie (Esc, auch in der Schlacht- und der Orbitansicht) bietet �
   „Löschen“ fragt vorher nach. Sind seit dem letzten Speichern oder Laden ganze Tage der
   laufenden Partie vergangen, fragt „Fortschritt verwerfen?“, ehe ein anderer Stand sie
   ersetzt.
+- **„Zum Hauptmenü“ und „Spiel beenden“** im Menü der Partie fragen ebenso „Fortschritt
+  verwerfen?“, wenn seit dem letzten Speichern oder Laden ganze Tage vergangen sind
+  („Ja, zum Hauptmenü“, „Ja, beenden“, „Nein“). Gleich nach dem Speichern und in der
+  Gefechtsübung fragen sie nicht.
 - **Automatisch** speichert das Spiel zu Beginn jedes Spieljahrs, reihum auf drei Plätze
   (`saves/auto_1.ron` bis `auto_3.ron`); die Liste nennt sie „Automatisch 1“ bis „3“. Das
   Jahr, in dem eine Partie begonnen oder geladen wurde, zählt nicht.
@@ -342,9 +356,12 @@ mehr laden. Das Spiel sagt es beim Laden und lässt die laufende Partie, wie sie
 „Forschung“ in der Kopfleiste öffnet das Forschungsfenster mit zwei Reitern.
 
 **Eigene Forschung.** Der Baum zeigt die fünf Zweige Wirtschaft, Antrieb, Waffen,
-Verteidigung und Bodenkrieg als Spalten und ihre Stufen als Zeilen. Jede Technologie nennt
+Verteidigung und Bodenkrieg als Spalten und ihre Stufen als Zeilen. Ganz zu sehen ist,
+was erforscht, in Arbeit oder erforschbar ist, und die nächste Stufe dahinter: Sie nennt
 ihren Stand, ihre Kosten in Forschungspunkten, ihre Wirkungen und die Schiffsentwürfe, die
-sie voraussetzen.
+sie voraussetzen. Was weiter entfernt liegt, steht nur als Vorschau da: Name und fehlende
+Voraussetzungen, Kosten und Wirkung als „???“. Mit jeder erforschten Stufe rückt die
+Grenze eine Stufe nach (`fully_shown` in `crates/game/src/ui/tech.rs`).
 
 | Stand | Bedeutung |
 |---|---|
@@ -683,6 +700,15 @@ Gefechtsübung.
 „Gefechtsübung“ im Hauptmenü stellt zwei Flotten gegeneinander und zeigt ihr Gefecht in der
 3D-Schlachtansicht. Die Übung braucht keine Partie und verändert keine; der Spieler führt
 den blauen Verband.
+
+Hunderte Schiffe in einem Gefecht gibt es nur hier. In einer Partie bleiben die Flotten
+kleiner: Die Startflotte hat 6 Schiffe, und in Sweeps über die Seeds 0 bis 5 hatte jede
+Gemeinschaft im Mittel 16 Schiffe; das größte Gefecht hatte in Seed 3 (104 Jahre) 26 und
+in Seed 2 (120 Jahre) 89 Schiffe, Bordjäger mitgezählt. Die Rüstung der KI richtet sich
+nach Haushalt und Unterhalt; auf Flotten in die Hunderte ist die Partie nicht
+ausgewuchtet. Die Schlachtansicht trägt beides: Im „Großgefecht“ (496 Schiffe, davon bis
+zu 478 zugleich im Feld) brauchte sie in der Abschlussprüfung im Mittel unter 1 ms je
+Frame.
 
 | Im Aufstellungsdialog | Bedeutung |
 |---|---|
@@ -1303,8 +1329,9 @@ Die Stellschrauben stehen in `assets/data/balance.ron` unter `siege`; die Tests 
 
 ### Wie die KI belagert und verteidigt
 
-`crates/sim/src/ai/siege.rs`. Ob Krieg herrscht, entscheidet die KI weiterhin nicht. Im
-Krieg führt sie Feldzüge gegen Welten des Gegners und verteidigt die eigenen, mit
+`crates/sim/src/ai/siege.rs`. Krieg erklärt und beendet die strategische Führung (siehe
+[Diplomatie und verborgene Haltungen](#diplomatie-und-verborgene-haltungen)); dieser Teil
+übernimmt, sobald Krieg herrscht. Im Krieg führt sie Feldzüge gegen Welten des Gegners und verteidigt die eigenen, mit
 denselben Befehlen wie der Spieler und nie für dessen Gemeinschaft. Alle Schwellen stehen
 in `balance.ron` unter `military.ai.siege`.
 
@@ -1418,7 +1445,9 @@ in `balance.ron` unter `military.ai.siege`.
   Zentrum ist verloren, im Untergrund sitzt niemand, und die gelandete Truppe ist um
   `capitulate_ratio` überlegen. Ob eine Gemeinschaft überhaupt übergibt, hängt an ihrer
   Haltung: Wagemut und Standhaftigkeit stehen je Gemeinschaft für die ganze Partie fest
-  (aus dem Seed; die verborgenen Dispositionen der Diplomatie ersetzen sie später). Wer
+  (aus dem Seed). Sie ist bewusst von den verborgenen Haltungen der Diplomatie getrennt
+  und bleibt es: Wer dort kriegerisch ist, muss vor den Mauern nicht standhaft sein, und
+  eine Kopplung hätte jede ausgewuchtete Kennzahl der Belagerung verschoben. Wer
   standhafter ist als `capitulate_resolve`, hält bis zum Ende, und seine Hauptwelt
   übergibt nur, wer unter `capitulate_capital_resolve` liegt.
 - **Für Drehbücher.** `Headless::set_military_mode`: Mit `flotte-ruht` plant die KI die

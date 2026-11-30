@@ -183,11 +183,7 @@ pub fn main_menu(root: &mut egui::Ui, state: &mut UiState, actions: &mut Vec<UiA
                             .size(18.0)
                             .color(ACCENT),
                     ))
-                    .on_hover_text(
-                        "Eine echte Partie mit ruhigem Start. Ein Begleiter führt in elf kurzen \
-                         Schritten durch Karte, Markt, Forschung, Flotten, Diplomatie und \
-                         Endspiel.",
-                    )
+                    .on_hover_text(tutorial_hint())
                     .clicked()
                 {
                     actions.push(UiAction::Session(SessionRequest::Tutorial));
@@ -1172,6 +1168,10 @@ pub fn truce_line(name: &str, days: u64) -> String {
     format!("Waffenruhe mit {name}: noch {days} Tage")
 }
 
+/// Knöpfe im Menü der Partie.
+pub const TO_MENU: &str = "Zum Hauptmenü";
+pub const QUIT_GAME: &str = "Spiel beenden";
+
 fn pause_menu(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<UiAction>) {
     let dir = SaveDir(state.saves.dir.clone());
     egui::Window::new("Menü")
@@ -1214,14 +1214,53 @@ fn pause_menu(ctx: &egui::Context, state: &mut UiState, actions: &mut Vec<UiActi
                 {
                     actions.push(UiAction::Session(SessionRequest::Load(dir.quick())));
                 }
-                if ui.button("Zum Hauptmenü").clicked() {
-                    actions.push(UiAction::Session(SessionRequest::QuitToMenu));
+                // Beide fragen vorher, wenn seit dem letzten Speichern Tage vergangen sind.
+                if ui.button(TO_MENU).clicked() {
+                    state.menu_open = false;
+                    state.saves.leave(false, actions);
                 }
-                if ui.button("Spiel beenden").clicked() {
-                    actions.push(UiAction::Quit);
+                if ui.button(QUIT_GAME).clicked() {
+                    state.menu_open = false;
+                    state.saves.leave(true, actions);
                 }
             });
         });
+}
+
+/// Hinweis am Knopf „Einführung“. Die Zahl der Schritte folgt aus der Einführung selbst,
+/// damit Text und Ablauf nicht auseinanderlaufen.
+pub fn tutorial_hint() -> String {
+    const WORDS: [&str; 21] = [
+        "null",
+        "einem",
+        "zwei",
+        "drei",
+        "vier",
+        "fünf",
+        "sechs",
+        "sieben",
+        "acht",
+        "neun",
+        "zehn",
+        "elf",
+        "zwölf",
+        "dreizehn",
+        "vierzehn",
+        "fünfzehn",
+        "sechzehn",
+        "siebzehn",
+        "achtzehn",
+        "neunzehn",
+        "zwanzig",
+    ];
+    let count = crate::tutorial::STEPS.len();
+    let word = WORDS
+        .get(count)
+        .map_or_else(|| count.to_string(), |w| (*w).to_string());
+    format!(
+        "Eine echte Partie mit ruhigem Start. Ein Begleiter führt in {word} kurzen Schritten \
+         durch Karte, Markt, Forschung, Flotten, Diplomatie und Endspiel."
+    )
 }
 
 /// Tasten der Galaxiekarte.

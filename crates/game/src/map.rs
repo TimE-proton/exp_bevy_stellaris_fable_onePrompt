@@ -57,7 +57,7 @@ struct MapEntity;
 struct Territory(SystemId);
 
 #[derive(Component)]
-struct SystemLabel;
+struct SystemLabel(SystemId);
 
 #[derive(Component)]
 struct PlanetDot;
@@ -155,6 +155,7 @@ impl Plugin for GalaxyViewPlugin {
                         pick_system,
                         sync_ownership,
                         level_of_detail,
+                        declutter_labels,
                         draw_overlays,
                     )
                         .chain()
@@ -307,10 +308,10 @@ fn rebuild_map(
         ));
         commands.spawn((
             map_scope(),
-            SystemLabel,
+            SystemLabel(system.id),
             Text2d::new(system.name.clone()),
             TextFont {
-                font_size: FontSize::Px(13.0),
+                font_size: FontSize::Px(LABEL_FONT),
                 ..default()
             },
             TextColor(Color::srgb(0.82, 0.86, 0.92)),
@@ -588,6 +589,109 @@ fn level_of_detail(
     for mut transform in &mut labels {
         if transform.scale != label_scale {
             transform.scale = label_scale;
+        }
+    }
+}
+
+/// Schriftgröße der Systemnamen in Pixeln.
+const LABEL_FONT: f32 = 13.0;
+/// Geschätzte Breite eines Zeichens und Höhe einer Zeile der Systemnamen in Pixeln.
+const LABEL_CHAR_WIDTH: f32 = 0.62 * LABEL_FONT;
+const LABEL_HEIGHT: f32 = 1.2 * LABEL_FONT;
+/// Abstand in Pixeln, den zwei Namen mindestens halten.
+const LABEL_GAP: f32 = 4.0;
+
+/// Ein Systemname auf der Karte: Mitte der Oberkante in Weltmaß und Zahl der Zeichen.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct LabelBox {
+    pub top_center: Vec2,
+    pub chars: usize,
+}
+
+impl LabelBox {
+    /// Rechteck des Namens in Weltmaß bei dieser Größe der Beschriftung.
+    fn rect(&self, label_scale: f32) -> Rect {
+        let half = (self.chars as f32 * LABEL_CHAR_WIDTH + LABEL_GAP) * 0.5 * label_scale;
+        let height = (LABEL_HEIGHT + LABEL_GAP) * label_scale;
+        Rect::new(
+            self.top_center.x - half,
+            self.top_center.y - height,
+            self.top_center.x + half,
+            self.top_center.y,
+        )
+    }
+}
+
+/// Welche Namen sichtbar bleiben, damit keine zwei ineinanderlaufen. Die Namen kommen in
+/// der Reihenfolge ihres Vorrangs; ein Name, der einen schon gezeigten berührt, bleibt
+/// verborgen, bis die Karte nah genug ist.
+pub(crate) fn declutter(labels: &[LabelBox], label_scale: f32) -> Vec<bool> {
+    let mut placed: Vec<Rect> = Vec::new();
+    labels
+        .iter()
+        .map(|label| {
+            let rect = label.rect(label_scale);
+            let free = placed.iter().all(|other| other.intersect(rect).is_empty());
+            if free {
+                placed.push(rect);
+            }
+            free
+        })
+        .collect()
+}
+
+/// Blendet Systemnamen aus, die einen anderen überdecken würden. Vorrang hat das gewählte
+/// System, dann Systeme mit mehr Planeten. Neu gerechnet wird nur, wenn sich Zoom,
+/// Auswahl oder die Karte ändern.
+fn declutter_labels(
+    projection: Single<&Projection, With<MapCamera>>,
+    selection: Res<Selection>,
+    galaxy: Res<Galaxy>,
+    mut labels: Query<(&SystemLabel, &Transform, &mut Visibility)>,
+    mut last: Local<Option<(f32, usize, Option<SystemId>)>>,
+) {
+    let Projection::Orthographic(ortho) = &**projection else {
+        return;
+    };
+    let label_scale = ortho.scale.clamp(0.3, 1.6);
+    let key = (label_scale, labels.iter().count(), selection.system);
+    if *last == Some(key) {
+        return;
+    }
+    *last = Some(key);
+    let mut order: Vec<(SystemId, LabelBox)> = labels
+        .iter()
+        .map(|(label, transform, _)| {
+            let name = &galaxy.system(label.0).name;
+            (
+                label.0,
+                LabelBox {
+                    top_center: transform.translation.truncate(),
+                    chars: name.chars().count(),
+                },
+            )
+        })
+        .collect();
+    order.sort_by_key(|(id, _)| {
+        (
+            selection.system != Some(*id),
+            std::cmp::Reverse(galaxy.system(*id).planets.len()),
+            id.0,
+        )
+    });
+    let boxes: Vec<LabelBox> = order.iter().map(|(_, label)| *label).collect();
+    let shown: Vec<(SystemId, bool)> = order
+        .iter()
+        .map(|(id, _)| *id)
+        .zip(declutter(&boxes, label_scale))
+        .collect();
+    for (label, _, mut visibility) in &mut labels {
+        let wanted = match shown.iter().find(|(id, _)| *id == label.0) {
+            Some((_, false)) => Visibility::Hidden,
+            _ => Visibility::Inherited,
+        };
+        if *visibility != wanted {
+            *visibility = wanted;
         }
     }
 }
@@ -953,5 +1057,107 @@ mod tests {
             let distance = planet_map_position(&galaxy, planet.id).distance(center);
             assert!((distance - (10.0 + 5.0 * planet.orbit as f32)).abs() < 1e-3);
         }
+    }
+
+    #[test]
+    fn names_that_would_overlap_give_way_until_the_map_is_close_enough() {
+        let label = |x: f32, y: f32, chars: usize| LabelBox {
+            top_center: Vec2::new(x, y),
+            chars,
+        };
+        // „Nyana“ und „Wentor“ 30 Welteinheiten nebeneinander: bei Zoom 1 zu eng.
+        let pair = [label(0.0, 0.0, 5), label(30.0, 0.0, 6)];
+        assert_eq!(declutter(&pair, 1.0), [true, false]);
+        // Nah herangezoomt passen beide.
+        assert_eq!(declutter(&pair, 0.3), [true, true]);
+        // Übereinander mit genug Abstand stören sie sich nicht.
+        assert_eq!(
+            declutter(&[label(0.0, 0.0, 8), label(0.0, -40.0, 8)], 1.0),
+            [true, true]
+        );
+        // Der erste hat Vorrang, auch vor mehreren anderen.
+        assert_eq!(
+            declutter(
+                &[
+                    label(0.0, 0.0, 6),
+                    label(-20.0, 0.0, 6),
+                    label(20.0, 0.0, 6)
+                ],
+                1.0
+            ),
+            [true, false, false]
+        );
+    }
+
+    fn set_scale(game: &mut TestGame, scale: f32) {
+        let world = game.world_mut();
+        let mut projection = world
+            .query_filtered::<&mut Projection, With<MapCamera>>()
+            .single_mut(world)
+            .unwrap();
+        if let Projection::Orthographic(ortho) = &mut *projection {
+            ortho.scale = scale;
+        }
+    }
+
+    #[test]
+    fn visible_system_names_never_overlap_and_the_selected_one_stays() {
+        let mut game = campaign();
+        game.frames(3);
+        let check = |game: &mut TestGame| {
+            let (_, scale) = view(game);
+            let label_scale = scale.clamp(0.3, 1.6);
+            let galaxy = game.resource::<Galaxy>().clone();
+            let world = game.world_mut();
+            let mut query = world.query::<(&SystemLabel, &Transform, &Visibility)>();
+            let all: Vec<(SystemId, Rect, bool)> = query
+                .iter(world)
+                .map(|(label, transform, visibility)| {
+                    let rect = LabelBox {
+                        top_center: transform.translation.truncate(),
+                        chars: galaxy.system(label.0).name.chars().count(),
+                    }
+                    .rect(label_scale);
+                    (label.0, rect, *visibility != Visibility::Hidden)
+                })
+                .collect();
+            let shown: Vec<&(SystemId, Rect, bool)> =
+                all.iter().filter(|(_, _, shown)| *shown).collect();
+            for (i, a) in shown.iter().enumerate() {
+                for b in &shown[i + 1..] {
+                    assert!(
+                        a.1.intersect(b.1).is_empty(),
+                        "{} und {} laufen ineinander",
+                        galaxy.system(a.0).name,
+                        galaxy.system(b.0).name
+                    );
+                }
+            }
+            (shown.len(), all.len())
+        };
+        let (far, total) = check(&mut game);
+        assert!(far > 0 && far <= total);
+        let selected = selected(&game).expect("Heimatsystem gewählt");
+        {
+            let world = game.world_mut();
+            let mut query = world.query::<(&SystemLabel, &Visibility)>();
+            let (_, visibility) = query
+                .iter(world)
+                .find(|(label, _)| label.0 == selected)
+                .expect("Name des gewählten Systems");
+            assert_ne!(*visibility, Visibility::Hidden);
+        }
+        // Weit herausgezoomt fallen Namen weg, nah heran kommen sie wieder.
+        set_scale(&mut game, MAX_SCALE);
+        game.frames(2);
+        let (out, _) = check(&mut game);
+        set_scale(&mut game, MIN_SCALE);
+        game.frames(2);
+        let (close, _) = check(&mut game);
+        assert!(out < total, "weit draußen ist nicht jeder Name zu lesen");
+        assert!(
+            close > out,
+            "nah heran zeigen sich mehr Namen: {close} gegen {out}"
+        );
     }
 }

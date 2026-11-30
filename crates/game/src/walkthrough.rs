@@ -143,7 +143,7 @@ fn a_player_clicks_from_campaign_to_practice_and_back_again() {
         visit_the_state_and_fleet_windows(&mut game);
         assert_eq!(game.button("Zum Hauptmenü"), None, "das Menü ist noch zu");
         game.key(KeyCode::Escape);
-        game.click_on("Zum Hauptmenü");
+        game.leave_to_menu();
         game.frames(4);
         assert_eq!(game.state(), AppState::MainMenu, "Runde {round}");
         assert!(!game.world().contains_resource::<Galaxy>());
@@ -706,7 +706,7 @@ fn the_tutorial_can_be_skipped_hidden_reopened_saved_and_ended() {
 
     // Eine gewöhnliche neue Partie kennt keine Einführung.
     game.key(KeyCode::Escape);
-    game.click_on("Zum Hauptmenü");
+    game.leave_to_menu();
     game.frames(4);
     game.click_on("Neue Partie");
     game.frames(4);

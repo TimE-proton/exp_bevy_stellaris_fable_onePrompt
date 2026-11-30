@@ -99,6 +99,26 @@ pub fn tech_state(data: &GameData, research: &Research, polity: PolityId, tech: 
     }
 }
 
+/// Text an Stelle von Kosten und Wirkungen, solange eine Technologie nur in der Vorschau
+/// steht.
+pub const UNKNOWN: &str = "???";
+
+/// Zeigt der Baum diese Technologie ganz, mit Kosten und Wirkungen? Ganz zu sehen ist,
+/// was erforscht, in Arbeit oder erforschbar ist, und die nächste Stufe dahinter: eine
+/// Technologie, deren fehlende Voraussetzungen alle schon erforschbar sind. Was weiter
+/// entfernt liegt, steht nur als Vorschau da, mit Namen und den fehlenden Voraussetzungen.
+pub fn fully_shown(data: &GameData, research: &Research, polity: PolityId, tech: u16) -> bool {
+    match tech_state(data, research, polity, tech) {
+        TechState::Locked { missing } => missing.iter().all(|required| {
+            !matches!(
+                tech_state(data, research, polity, *required),
+                TechState::Locked { .. }
+            )
+        }),
+        _ => true,
+    }
+}
+
 /// Dauer in Jahren und Monaten: „3 Jahre 4 Monate“.
 pub fn duration(months: u32) -> String {
     let years = match months / 12 {
@@ -539,6 +559,17 @@ fn tech_card(
                     ui.label(detail(format!("fehlt: {}", names.join(", "))).color(MUTED));
                 }
             }
+            if !fully_shown(data, sim.research, player, tech) {
+                // Vorschau: Kosten und Wirkungen zeigen sich erst, wenn die Vorstufe
+                // erforschbar ist.
+                let hint = "Noch zu weit entfernt. Kosten und Wirkungen zeigen sich, sobald \
+                            die fehlenden Voraussetzungen erforschbar sind.";
+                ui.label(detail(format!("Kosten {UNKNOWN}")).color(MUTED))
+                    .on_hover_text(hint);
+                ui.label(detail(format!("Wirkung {UNKNOWN}")).color(MUTED))
+                    .on_hover_text(hint);
+                return;
+            }
             let cost = sim.research.cost(data, player, tech);
             let known = state == TechState::Known;
             if !known && cost < def.cost - 0.5 {
@@ -861,6 +892,69 @@ mod tests {
             );
             assert_eq!(state == TechState::Known, research.knows(me, index));
         }
+    }
+
+    #[test]
+    fn the_tree_shows_the_next_tier_in_full_and_only_previews_what_lies_beyond() {
+        let data = data();
+        let me = PolityId(0);
+        let mut research = Research::default();
+        research.sync(&data, 2);
+        let tech = |key: &str| data.tech_index(key).unwrap();
+        let shown = |research: &Research, key: &str| fully_shown(&data, research, me, tech(key));
+        // Zu Beginn: Stufe 1 ist erforschbar, Stufe 2 die nächste, ab Stufe 3 Vorschau.
+        assert!(shown(&research, "waffen_1"));
+        assert!(shown(&research, "waffen_2"));
+        assert!(!shown(&research, "waffen_3"));
+        assert!(!shown(&research, "wirtschaft_6"));
+        // Mit dem Fortschritt rückt die Grenze nach.
+        research.grant(&data, me, tech("waffen_2"));
+        assert!(shown(&research, "waffen_3"));
+        assert!(shown(&research, "waffen_4"));
+        assert!(!shown(&research, "waffen_5"));
+        // Was erforscht oder erforschbar ist, steht immer ganz da; Vorschau gibt es nur
+        // für gesperrte Technologien.
+        for index in 0..data.techs.len() as u16 {
+            if !fully_shown(&data, &research, me, index) {
+                assert!(matches!(
+                    tech_state(&data, &research, me, index),
+                    TechState::Locked { .. }
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn the_close_button_of_a_window_is_named_in_german() {
+        let mut game = campaign_with_window();
+        assert!(game.button("Close window").is_none());
+        game.click_on(crate::ui::CLOSE_WINDOW);
+        game.frames(10);
+        assert!(!game.resource::<UiState>().tech_open);
+        assert!(game.window_rect(TITLE).is_none());
+    }
+
+    #[test]
+    fn the_window_hides_cost_and_effects_of_distant_technologies() {
+        let mut game = campaign_with_window();
+        let me = player(&game);
+        let data = game.resource::<GameData>().clone();
+        let research = game.resource::<Research>().clone();
+        let hidden: Vec<u16> = (0..data.techs.len() as u16)
+            .filter(|tech| !fully_shown(&data, &research, me, *tech))
+            .collect();
+        assert!(!hidden.is_empty(), "zu Beginn liegt etwas in der Ferne");
+        assert!(game.text(&format!("Kosten {UNKNOWN}")).is_some());
+        assert!(game.text(&format!("Wirkung {UNKNOWN}")).is_some());
+        // Der Name steht da, die Kosten der fernen Technologie nicht.
+        let far = &data.techs[*hidden.last().unwrap() as usize];
+        assert!(game.text(&far.name).is_some(), "{}", far.name);
+        assert!(
+            game.text(&format!("Kosten {}", grouped(far.cost)))
+                .is_none(),
+            "{}",
+            far.name
+        );
     }
 
     /// Eine laufende Partie ohne Fenster, das Forschungsfenster über seinen Knopf geöffnet.
