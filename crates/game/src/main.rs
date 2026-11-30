@@ -1,5 +1,7 @@
 //! KONFLUENZ – Bevy-App. Zeigt den Simulationskern an und schickt ihm Befehle.
 
+#[cfg(test)]
+mod abschluss;
 mod args;
 mod battle_view;
 mod endings;
