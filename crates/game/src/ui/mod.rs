@@ -262,7 +262,34 @@ impl Plugin for UiPlugin {
                     menu_keys.run_if(in_state(AppState::MainMenu)),
                 ),
             )
-            .add_systems(EguiPrimaryContextPass, draw_ui);
+            .add_systems(EguiPrimaryContextPass, draw_ui)
+            .add_systems(
+                PostUpdate,
+                german_close_buttons
+                    .after(bevy_egui::EguiPostUpdateSet::ProcessOutput)
+                    .before(bevy_egui::EguiPostUpdateSet::PostProcessOutput),
+            );
+    }
+}
+
+/// Wie egui den Schließknopf (x) eines Fensters für Vorleseprogramme nennt.
+const EGUI_CLOSE: &str = "Close window";
+/// Wie das Spiel ihn nennt.
+pub const CLOSE_WINDOW: &str = "Fenster schließen";
+
+/// egui beschriftet den eingebauten Schließknopf jedes Fensters englisch. Sichtbar ist der
+/// Text nicht, Vorleseprogramme lesen ihn aber vor. Das Spiel ersetzt ihn im Baum der
+/// Bedienelemente, bevor dieser an das Vorleseprogramm geht.
+fn german_close_buttons(mut outputs: Query<&mut bevy_egui::EguiOutput>) {
+    for mut output in &mut outputs {
+        let Some(tree) = output.platform_output.accesskit_update.as_mut() else {
+            continue;
+        };
+        for (_, node) in &mut tree.nodes {
+            if node.label() == Some(EGUI_CLOSE) {
+                node.set_label(CLOSE_WINDOW);
+            }
+        }
     }
 }
 

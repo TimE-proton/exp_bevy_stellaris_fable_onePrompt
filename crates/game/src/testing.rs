@@ -410,6 +410,18 @@ impl TestGame {
         self.click(at);
     }
 
+    /// Klickt im offenen Menü der Partie auf „Zum Hauptmenü“ und bestätigt die Rückfrage,
+    /// falls seit dem letzten Speichern Tage vergangen sind. Liefert, ob sie kam.
+    pub fn leave_to_menu(&mut self) -> bool {
+        self.click_on(crate::ui::panels::TO_MENU);
+        self.frames(2);
+        let asked = self.button(crate::ui::saves::LEAVE).is_some();
+        if asked {
+            self.click_on(crate::ui::saves::LEAVE);
+        }
+        asked
+    }
+
     /// Der Kontext der Oberfläche, etwa um nach einem Frame Fenster und Flächen abzufragen.
     pub fn egui(&mut self) -> egui::Context {
         let world = self.world_mut();

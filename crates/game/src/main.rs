@@ -23,6 +23,7 @@ mod tutorial;
 mod ui;
 #[cfg(test)]
 mod walkthrough;
+mod window_fit;
 
 use bevy::log::{DEFAULT_FILTER, LogPlugin};
 use bevy::prelude::*;
@@ -55,7 +56,12 @@ fn main() -> AppExit {
             .set(WindowPlugin {
                 primary_window: Some(Window {
                     title: "KONFLUENZ".into(),
-                    resolution: (1600, 900).into(),
+                    // Auf kleineren Bildschirmen verkleinert `window_fit` das Fenster.
+                    resolution: (
+                        window_fit::PREFERRED.x as u32,
+                        window_fit::PREFERRED.y as u32,
+                    )
+                        .into(),
                     present_mode: PresentMode::AutoVsync,
                     ..default()
                 }),
@@ -68,7 +74,8 @@ fn main() -> AppExit {
                 ..default()
             }),
     )
-    .add_plugins(EguiPlugin::default());
+    .add_plugins(EguiPlugin::default())
+    .add_plugins(window_fit::plugin);
     add_game(&mut app, data, args);
     app.run()
 }

@@ -717,7 +717,7 @@ pub fn siege_window(
     let room = window_room(area);
     egui::Window::new(TITLE)
         .open(&mut open)
-        .default_pos([340.0, 56.0])
+        .default_pos([440.0, 56.0])
         .default_width(760.0)
         .default_height((room - 60.0).max(160.0))
         .max_height(room)

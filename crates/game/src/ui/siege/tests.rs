@@ -413,6 +413,10 @@ fn the_window_lists_the_siege_and_shows_its_detail() {
         }
         // Die Vorräte in Tagen, wie die Karte sie nennt.
         assert!(painted.text(&days_text(card.stores_days)).is_some());
+        // Das Fenster öffnet rechts der linken Tafel (430 Punkte breit) wie die anderen
+        // Fenster der Partie und verdeckt deren Text nicht.
+        let tab = painted.text(TAB_SIEGES).unwrap();
+        assert!(tab.left() >= 430.0, "Fenster beginnt bei {}", tab.left());
         // Nichts ragt aus dem Schirm.
         for (text, rect) in &painted.texts {
             assert!(

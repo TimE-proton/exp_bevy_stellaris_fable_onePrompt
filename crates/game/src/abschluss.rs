@@ -405,7 +405,7 @@ fn a_whole_game_from_the_main_menu_to_the_end_and_back() {
     game.key(KeyCode::Escape);
     game.frames(2);
     look_around(&mut game, &mut seen, "Pausenmenü (Einführung)", &["Menü"]);
-    game.click_on("Zum Hauptmenü");
+    game.leave_to_menu();
     game.frames(4);
     assert_eq!(game.state(), AppState::MainMenu);
     game.click_on("Neue Partie");
@@ -738,8 +738,6 @@ fn a_whole_game_from_the_main_menu_to_the_end_and_back() {
 
 /// Der Hinweis am Knopf „Einführung“ im Hauptmenü nennt die Zahl der Schritte richtig.
 #[test]
-#[ignore = "Befund: Der Hinweis am Knopf „Einführung“ spricht von elf Schritten, es sind zwölf \
-            (ui/panels.rs, main_menu)"]
 fn the_tutorial_hint_in_the_main_menu_counts_the_steps_right() {
     let mut game = TestGame::start("");
     let at = game.button(tutorial::TITLE).expect("Knopf „Einführung“");

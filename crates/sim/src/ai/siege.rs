@@ -51,7 +51,7 @@ const OPENING_DAYS: u64 = 30;
 const TARGET_EVERY: u64 = 5;
 
 /// Haltung einer Gemeinschaft, fest für die ganze Partie: aus dem Seed und ihrer Nummer.
-/// Die verborgenen Dispositionen der Diplomatie ersetzen sie später.
+/// Bewusst getrennt von den verborgenen Haltungen der Diplomatie (siehe README).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Disposition {
     /// Wagemut 0..1: Wer mehr hat, dem ist ein Tag Belagerung teurer.

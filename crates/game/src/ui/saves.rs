@@ -17,6 +17,10 @@ pub const DELETE_TITLE: &str = "Löschen?";
 pub const DELETE: &str = "Ja, löschen";
 pub const DISCARD_TITLE: &str = "Fortschritt verwerfen?";
 pub const DISCARD: &str = "Ja, laden";
+/// Antwort der Rückfrage vor „Zum Hauptmenü“.
+pub const LEAVE: &str = "Ja, zum Hauptmenü";
+/// Antwort der Rückfrage vor „Spiel beenden“.
+pub const QUIT: &str = "Ja, beenden";
 pub const NO: &str = "Nein";
 /// Überschrift der Liste im Fenster „Speichern“.
 pub const EXISTING: &str = "Vorhandene Spielstände";
@@ -52,6 +56,11 @@ pub enum Confirm {
         title: String,
         days: u64,
     },
+    /// Die Partie verlassen: ins Hauptmenü oder ganz beenden (`quit`).
+    Leave {
+        days: u64,
+        quit: bool,
+    },
 }
 
 /// Zustand der beiden Fenster.
@@ -62,6 +71,9 @@ pub struct SavesUi {
     /// Eingabe im Fenster „Speichern“.
     pub name: String,
     pub confirm: Option<Confirm>,
+    /// Ganze Tage seit dem letzten Speichern in der laufenden Partie; 0 im Hauptmenü und
+    /// in der Gefechtsübung. Steht vom letzten Frame da, wenn das Menü der Partie fragt.
+    pub unsaved_days: u64,
     /// Das Fenster „Speichern“ ist eben aufgegangen und bekommt einen Vorschlag.
     fresh: bool,
     /// Das Namensfeld soll den Fokus bekommen.
@@ -137,11 +149,39 @@ impl SavesUi {
         }
     }
 
+    /// Verlässt die Partie ins Hauptmenü oder beendet das Spiel. Sind seit dem letzten
+    /// Speichern ganze Tage vergangen, fragt das Spiel vorher, wie vor dem Laden.
+    pub fn leave(&mut self, quit: bool, actions: &mut Vec<UiAction>) {
+        let days = self.unsaved_days;
+        if days > 0 {
+            self.confirm = Some(Confirm::Leave { days, quit });
+        } else {
+            actions.push(leave_action(quit));
+        }
+    }
+
     /// Nach Laden oder Neubeginn gilt nichts mehr von dem, was hier wartete.
     pub fn forget_game(&mut self) {
         self.confirm = None;
         self.name.clear();
         self.target = None;
+    }
+}
+
+fn leave_action(quit: bool) -> UiAction {
+    if quit {
+        UiAction::Quit
+    } else {
+        UiAction::Session(SessionRequest::QuitToMenu)
+    }
+}
+
+/// „1 Tag“ oder „N Tage“.
+fn days_text(days: u64) -> String {
+    if days == 1 {
+        "1 Tag".to_string()
+    } else {
+        format!("{days} Tage")
     }
 }
 
@@ -234,6 +274,9 @@ pub fn windows(
     scope: &SaveScope,
     actions: &mut Vec<UiAction>,
 ) {
+    state.unsaved_days = scope
+        .tick
+        .map_or(0, |tick| scope.tracker.unsaved_days(tick));
     if state.fresh {
         state.fresh = false;
         state.focus_name = true;
@@ -517,7 +560,7 @@ fn confirm_window(ctx: &egui::Context, state: &mut SavesUi, actions: &mut Vec<Ui
     let id = egui::Id::new(Some(match &confirm {
         Confirm::Overwrite { .. } => OVERWRITE_TITLE,
         Confirm::Delete { .. } => DELETE_TITLE,
-        Confirm::Load { .. } => DISCARD_TITLE,
+        Confirm::Load { .. } | Confirm::Leave { .. } => DISCARD_TITLE,
     }));
     // Eine neue Rückfrage liegt über dem Fenster, aus dem sie kommt.
     ctx.move_to_top(egui::LayerId::new(egui::Order::Middle, id));
@@ -551,13 +594,22 @@ fn confirm_window(ctx: &egui::Context, state: &mut SavesUi, actions: &mut Vec<Ui
             format!(
                 "Seit dem letzten Speichern sind {} vergangen. Wer „{title}“ lädt, verliert \
                  sie. Trotzdem laden?",
-                if *days == 1 {
-                    "1 Tag".to_string()
-                } else {
-                    format!("{days} Tage")
-                }
+                days_text(*days)
             ),
             DISCARD,
+        ),
+        Confirm::Leave { days, quit } => (
+            DISCARD_TITLE,
+            format!(
+                "Seit dem letzten Speichern sind {} vergangen. Sie gehen verloren. {}",
+                days_text(*days),
+                if *quit {
+                    "Trotzdem beenden?"
+                } else {
+                    "Trotzdem zum Hauptmenü?"
+                }
+            ),
+            if *quit { QUIT } else { LEAVE },
         ),
     };
     let mut answer = None;
@@ -593,6 +645,7 @@ fn confirm_window(ctx: &egui::Context, state: &mut SavesUi, actions: &mut Vec<Ui
                     state.load_open = false;
                     actions.push(UiAction::Session(SessionRequest::Load(path)));
                 }
+                Confirm::Leave { quit, .. } => actions.push(leave_action(quit)),
             }
         }
         Some(false) => state.confirm = None,
@@ -1129,5 +1182,89 @@ mod tests {
             !dir.named("Wunschname").exists(),
             "keine zweite Datei neben dem übernommenen Stand"
         );
+    }
+
+    #[test]
+    fn leaving_the_game_asks_before_unsaved_days_are_lost() {
+        use crate::ui::panels::{QUIT_GAME, TO_MENU};
+
+        let mut game = campaign();
+        // Gleich zu Beginn ist nichts verloren: „Zum Hauptmenü“ fragt nicht.
+        game.key(KeyCode::Escape);
+        game.frames(2);
+        game.click_on(TO_MENU);
+        game.frames(4);
+        assert_eq!(game.state(), AppState::MainMenu);
+
+        // Nach ein paar Tagen fragt es, und „Nein“ lässt die Partie stehen.
+        game.click_on("Neue Partie");
+        game.frames(4);
+        run_days(&mut game, 30);
+        let days = ui(&mut game).unsaved_days;
+        assert!(days > 0);
+        game.key(KeyCode::Escape);
+        game.frames(2);
+        game.click_on(TO_MENU);
+        game.frames(2);
+        assert!(game.window_rect(DISCARD_TITLE).is_some());
+        assert_eq!(
+            ui(&mut game).confirm,
+            Some(Confirm::Leave { days, quit: false })
+        );
+        game.click_on(NO);
+        game.frames(3);
+        assert_eq!(game.state(), AppState::InGame);
+        assert!(ui(&mut game).confirm.is_none());
+
+        // „Spiel beenden“ fragt ebenso; „Nein“ beendet nichts.
+        game.key(KeyCode::Escape);
+        game.frames(2);
+        game.click_on(QUIT_GAME);
+        game.frames(2);
+        assert_eq!(
+            ui(&mut game).confirm,
+            Some(Confirm::Leave { days, quit: true })
+        );
+        game.click_on(NO);
+        game.frames(3);
+        assert!(game.app.should_exit().is_none());
+        assert_eq!(game.state(), AppState::InGame);
+
+        // „Ja, zum Hauptmenü“ verlässt die Partie.
+        game.key(KeyCode::Escape);
+        game.frames(2);
+        game.click_on(TO_MENU);
+        game.frames(2);
+        game.click_on(LEAVE);
+        game.frames(4);
+        assert_eq!(game.state(), AppState::MainMenu);
+
+        // Nach dem Speichern beendet „Spiel beenden“ ohne Rückfrage.
+        game.click_on("Neue Partie");
+        game.frames(4);
+        run_days(&mut game, 30);
+        game.key(KeyCode::F5);
+        game.frames(3);
+        assert_eq!(ui(&mut game).unsaved_days, 0);
+        game.key(KeyCode::Escape);
+        game.frames(2);
+        game.click_on(QUIT_GAME);
+        assert_eq!(game.run_to_exit(3), bevy::app::AppExit::Success);
+        assert!(ui(&mut game).confirm.is_none());
+    }
+
+    #[test]
+    fn yes_on_the_question_before_quitting_ends_the_game() {
+        use crate::ui::panels::QUIT_GAME;
+
+        let mut game = campaign();
+        run_days(&mut game, 30);
+        game.key(KeyCode::Escape);
+        game.frames(2);
+        game.click_on(QUIT_GAME);
+        game.frames(2);
+        assert!(game.window_rect(DISCARD_TITLE).is_some());
+        game.click_on(QUIT);
+        assert_eq!(game.run_to_exit(3), bevy::app::AppExit::Success);
     }
 }
